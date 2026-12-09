@@ -25,7 +25,16 @@ test('A1 seed and catalog reads with MySQL', async t => {
     await t.test('the seed is repeatable: a second run updates rows instead of duplicating them', async () => {
       const first = await seedCatalog(db);
       const [before] = await db.query('SELECT id, name FROM products WHERE name IN (?) ORDER BY id', [names]);
-      const second = await seedCatalog(db);
+      const [[fixture]] = await db.execute('SELECT id, stock_quantity FROM products WHERE name=?', [names[0]]);
+      let second;
+      try {
+        await db.execute('UPDATE products SET stock_quantity=0 WHERE id=?', [fixture.id]);
+        second = await seedCatalog(db);
+        const [[afterSeed]] = await db.execute('SELECT stock_quantity FROM products WHERE id=?', [fixture.id]);
+        assert.equal(afterSeed.stock_quantity, 0);
+      } finally {
+        await db.execute('UPDATE products SET stock_quantity=? WHERE id=?', [fixture.stock_quantity, fixture.id]);
+      }
       const [after] = await db.query('SELECT id, name FROM products WHERE name IN (?) ORDER BY id', [names]);
       assert.deepEqual(second, first);
       assert.deepEqual(after, before);

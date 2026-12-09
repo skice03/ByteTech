@@ -30,7 +30,7 @@ export function createAccountStore(db) {
         await connection.execute('INSERT INTO user_sessions (token_hash, user_id, csrf_token_hash, expires_at) VALUES (?, ?, ?, ?)',
           [tokenHash, userId, csrfTokenHash, expiresAt]);
         if (previousTokenHash) await connection.execute('DELETE FROM user_sessions WHERE token_hash = ?', [previousTokenHash]);
-      });
+      }, { readCommitted: true });
     },
     async updateCsrf(tokenHash, csrfTokenHash) {
       await db.execute('UPDATE user_sessions SET csrf_token_hash = ? WHERE token_hash = ?', [csrfTokenHash, tokenHash]);

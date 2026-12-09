@@ -11,6 +11,7 @@ import { createCatalogRoutes } from './catalog/routes.js';
 import { HttpError } from './errors.js';
 import { paymentStore } from './payments/store.js';
 import { paymentRoutes, stripeWebhook } from './payments/routes.js';
+import { orderStatusRoutes } from './orders/routes.js';
 
 export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOptions = {}, stores = {}, gateway = null, attemptLimit = 20, logger = console }) {
   const app = express();
@@ -44,6 +45,7 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   api.use(createAccountRoutes({ store: accounts, security, attemptLimit }));
   api.use(createCatalogRoutes({ store: stores.catalog ?? createCatalogStore(db) }));
   api.use(paymentRoutes({ gateway, store: payments, security, origin: corsOrigin }));
+  api.use(orderStatusRoutes(db, security));
   api.use('/cart', createCartRoutes({ store: stores.cart ?? createCartStore(db), security }));
   app.use('/api/v1', api);
   app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));

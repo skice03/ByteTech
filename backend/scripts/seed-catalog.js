@@ -3,9 +3,7 @@ import { readConfig } from '../src/config.js';
 import { createDatabase, withTransaction } from '../src/database.js';
 import { catalog } from '../seed/catalog.js';
 
-// Repeatable: categories are matched by their unique name and products by name, so
-// running the seed again updates the same rows (and resets demo stock) instead of
-// adding duplicates. Existing product IDs, carts and extra images are preserved.
+// Refresh the catalog data on reruns and leave existing inventory counts intact.
 export async function seedCatalog(db) {
   return withTransaction(db, async connection => {
     let products = 0, images = 0;
@@ -17,8 +15,8 @@ export async function seedCatalog(db) {
         const [existing] = await connection.execute('SELECT id FROM products WHERE name = ? ORDER BY id LIMIT 1 FOR UPDATE', [item.name]);
         let productId = existing[0]?.id;
         if (productId) {
-          await connection.execute(`UPDATE products SET category_id = ?, description = ?, price = ?, stock_quantity = ?,
-            is_active = TRUE WHERE id = ?`, [categoryId, item.description, item.price, item.stockQuantity, productId]);
+          await connection.execute(`UPDATE products SET category_id = ?, description = ?, price = ?,
+            is_active = TRUE WHERE id = ?`, [categoryId, item.description, item.price, productId]);
         } else {
           const [inserted] = await connection.execute(`INSERT INTO products (category_id, name, description, price, stock_quantity, is_active)
             VALUES (?, ?, ?, ?, ?, TRUE)`, [categoryId, item.name, item.description, item.price, item.stockQuantity]);
