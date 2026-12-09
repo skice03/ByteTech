@@ -11,11 +11,12 @@ import { createCatalogRoutes } from './catalog/routes.js';
 import { HttpError } from './errors.js';
 import { paymentStore } from './payments/store.js';
 import { paymentRoutes, stripeWebhook } from './payments/routes.js';
-import { orderStatusRoutes } from './orders/routes.js';
+import { createAdminRoutes } from './admin/routes.js';
 
 export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOptions = {}, stores = {}, gateway = null, attemptLimit = 20, logger = console }) {
   const app = express();
   app.disable('x-powered-by');
+  app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(cors({ origin: corsOrigin, credentials: true }));
   const payments = stores.payments ?? paymentStore(db);
   // Stripe signs the original bytes. Mount this single callback before browser middleware.
@@ -42,10 +43,11 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   const security = createSessionSecurity({ store: accounts, origin: corsOrigin, ...sessionOptions });
   const api = express.Router();
   api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, security.trustedOrigin, security.attachSession);
+  api.use('/admin', createAdminRoutes(db, security));
+  api.use(security.requireJsonWrite);
   api.use(createAccountRoutes({ store: accounts, security, attemptLimit }));
   api.use(createCatalogRoutes({ store: stores.catalog ?? createCatalogStore(db) }));
   api.use(paymentRoutes({ gateway, store: payments, security, origin: corsOrigin }));
-  api.use(orderStatusRoutes(db, security));
   api.use('/cart', createCartRoutes({ store: stores.cart ?? createCartStore(db), security }));
   app.use('/api/v1', api);
   app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));
