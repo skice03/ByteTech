@@ -1,6 +1,6 @@
 # ByteTech API reference
 
-The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3) and accounts with saved delivery addresses (A4), and Stripe sandbox payments (A6). All amounts are in RON.
+The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3), accounts with saved delivery addresses (A4), Stripe sandbox payments (A6) and stock management (A7). All amounts are in RON.
 
 ## Database setup
 
@@ -8,7 +8,9 @@ To create the MySQL database and user, configure `.env` and start the API, follo
 
 `.env` is local and ignored by Git. `.env.example` contains public example values, not live credentials. `CORS_ORIGIN` must be the exact frontend origin, normally `http://localhost:5173`, with no trailing slash. `SESSION_TTL_HOURS` defaults to 24 (allowed: 1–168); existing configuration files can omit it. `NODE_ENV=production` enables Secure cookies and requires HTTPS. An optional `DB_SOCKET` can select a local Unix socket instead of TCP.
 
-Migration 001 creates the eight account, catalog and cart tables. Migration 002 adds shipping methods, orders, order items, order-item products, payments and payment events. It adds Standard and Express delivery at 12.00 and 20.00 RON. Stock reservations are scheduled for A7. The catalog seed can be rerun to update the same products and reset their demo stock.
+Migration 001 creates the account, catalog and cart tables. Migration 002 adds orders, payment records and Standard and Express delivery at 12.00 and 20.00 RON. Migration 003 adds one stock reservation per order-item group. Rerunning the catalog seed preserves the quantities of existing products.
+
+When upgrading an A6 database, settle any pending Checkout attempts through the A6 API before stopping it and running `npm --prefix backend run db:migrate` from the root. Migration 003 checks this before creating the table because those sessions opened without stock reservations. Previously paid orders keep their existing inventory history.
 
 `_schema_migrations` is internal migration bookkeeping. Running `db:migrate` again skips applied files and checks their checksums. Add a new numbered SQL file for subsequent changes. MySQL DDL commits implicitly: if a migration partially fails, inspect the affected tables before retrying. This initial migration expects an empty application database; it does not convert a database manually created from the full design.
 
@@ -94,7 +96,7 @@ A cart response looks like this:
 
 The server reads current product prices and calculates totals using decimal arithmetic. `itemCount` is the total quantity, not the number of distinct products. Adding an existing product increments its quantity; PATCH replaces it. Quantity must be a positive integer. Remove lines with DELETE. There is one cart row per user/product pair.
 
-Adds/updates lock the product and cart row within a transaction and reject the resulting quantity if above stock. Inactive products/categories cannot be added or updated. If stock or availability changes later, GET preserves the saved line and returns `isAvailable: false` so the UI can display the problem. Cart operations do not reserve or decrease stock. Future A7 checkout must account for active reservations and implement payment/cancellation stock changes.
+Adds and updates lock the product and cart row and compare the resulting quantity against on-hand stock minus active reservations. Catalog and cart responses expose that available quantity as `stockQuantity`. GET preserves saved lines that later become unavailable and returns `isAvailable: false` for them. Saved orders acquire reservations at checkout or when payment starts.
 
 A product list response looks like this. Lists show active products in active categories, ordered by ID. A page past the end returns an empty `products` array. Unknown query parameters, `page` values outside 1–10000 and malformed IDs return 400; an unknown or inactive `categoryId` returns 404.
 
@@ -125,7 +127,7 @@ TEST_DB_DATABASE=bytetech_week7_test DB_USER=your_test_user DB_PASSWORD=your_tes
 
 Set `DB_HOST`/`DB_PORT` or optional `DB_SOCKET` as needed. This command applies migrations to the test database and removes only its own uniquely named fixtures afterward; the schema remains. It refuses a missing/non-test database name. Its eight account/cart scenarios verify migration reruns, SQL persistence, concurrent shared-address saves, concurrent cart additions, transactions, foreign keys, unique/check constraints and user deletion. Those test products are temporary fixtures. The catalog scenarios run the A1 seed twice in the test database to confirm it creates no duplicates, then read the seeded categories, pages and product details through the API; the seeded catalog stays in the test database.
 
-Payment tests also exercise signed event processing, owner-only access, session retries and MySQL transactions. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
+Payment and stock tests cover signed confirmations, session retries, concurrent attempts for the last unit, repeated webhooks, expiration and an administrator cancellation. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
 
 ## Stripe sandbox
 
@@ -155,6 +157,14 @@ Payment tests also exercise signed event processing, owner-only access, session 
 
 A5 should create the order and its frozen lines in one transaction using the customer's cart, owned address and selected delivery method. Once committed, send the customer to `/orders/<id>/payment` or call the session endpoint and redirect to its URL. The order total includes delivery. The demo-order script is a local substitute for that first step.
 
-ByteTech reuses a pending attempt and its Stripe idempotency key. A decline leaves the session available for retry. A signed expiration closes the attempt so the customer can start another. A signed paid completion must match the order, attempt, session, amount and RON currency. Its event receipt, successful payment and order update commit together. The A7 stock deduction belongs in this same transaction. The return URL only reads order status. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
+ByteTech reuses a pending attempt and its Stripe idempotency key. A decline leaves the session available for retry. A signed expiration closes the attempt so the customer can start another. A signed paid completion must match the order, attempt, session, amount and RON currency. Its event receipt, successful payment, stock deduction and order update commit together. The return URL reads the persisted order status. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
 If the API reports that an old attempt needs reconciliation, check the sandbox payment and event history for the order number before retrying. ByteTech stops reissuing an unbound session creation near Stripe’s 24-hour idempotency window to avoid a second charge. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
+
+## Stock management
+
+- Before opening Stripe Checkout, the API locks the order and then the products in ascending ID order. It adds up each product’s requested quantity across all order-item groups and reserves stock in the same transaction as the payment attempt. A shortage returns HTTP 409.
+- A confirmed payment consumes the holds and decreases on-hand stock once. An expired Stripe session releases the holds. If expiry delivery was missed, starting payment again retrieves the previous session from Stripe and releases its holds after Stripe reports it expired. A checkout hold with no pending attempt stops counting at its deadline. A pending attempt keeps its hold until Stripe confirms expiry or payment.
+- `PATCH /api/v1/admin/orders/:id/status` accepts `{"status":"cancelled"}` with an admin session and CSRF token. A paid order with a recorded deduction restores exactly those quantities once. A new order can be cancelled once it has no pending payment. For an open Stripe attempt, expire the Checkout Session in Stripe and let its webhook reach ByteTech before retrying cancellation. The stock cancellation endpoint leaves the Stripe payment record intact. [Expire a Checkout Session](https://docs.stripe.com/api/checkout/sessions/expire)
+
+For A5, create the New order and freeze its purchased groups and products in one transaction at `READ COMMITTED`. Call `reserveOrderStock(tx, orderId)` after saving those lines when reserving during checkout. If checkout locks cart rows, take the product locks first as the cart API does. The payment endpoint checks and refreshes any existing hold before opening Stripe. A9 can reuse the cancellation handler when adding the other status transitions. When A9 edits on-hand stock, use the product lock and preserve enough units to cover existing holds.

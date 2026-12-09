@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import Decimal from 'decimal.js';
 import { readConfig } from '../src/config.js';
 import { createDatabase, withTransaction } from '../src/database.js';
+import { availableStock } from '../src/stock/store.js';
 
 // Local A6 demonstration while A5's checkout screen is being developed.
 export function createDemoOrder(db, email) {
@@ -12,7 +13,7 @@ export function createDemoOrder(db, email) {
       WHERE u.email = ? ORDER BY a.id LIMIT 1`, [email]);
     if (!contact) throw new Error('Register this customer and save a delivery address first.');
     const [[product]] = await tx.query(`SELECT p.id, p.name, p.price FROM products p JOIN categories c ON c.id = p.category_id
-      WHERE p.is_active AND c.is_active AND p.stock_quantity > 0 AND p.price > 0 ORDER BY p.id LIMIT 1`);
+      WHERE p.is_active AND c.is_active AND (${availableStock}) > 0 AND p.price > 0 ORDER BY p.id LIMIT 1`);
     const [[shipping]] = await tx.query('SELECT id, name, cost FROM shipping_methods WHERE is_active ORDER BY cost, id LIMIT 1');
     if (!product || !shipping) throw new Error('Apply migrations and seed the catalog before creating a demo order.');
     const total = new Decimal(product.price).plus(shipping.cost).toFixed(2);

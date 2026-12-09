@@ -1,3 +1,5 @@
+import { availableStock } from '../stock/store.js';
+
 // Public catalog reads. Only active products in active categories are visible.
 const visible = 'p.is_active = TRUE AND c.is_active = TRUE';
 const firstImage = (column, alias) => `(SELECT image.${column} FROM product_images image WHERE image.product_id = p.id
@@ -30,13 +32,13 @@ export function createCatalogStore(db) {
       const from = `FROM products p JOIN categories c ON c.id = p.category_id WHERE ${conditions.join(' AND ')}`;
       const [[{ total }]] = await db.execute(`SELECT COUNT(*) AS total ${from}`, params);
       // mysql2 prepared statements need LIMIT/OFFSET values as strings.
-      const [rows] = await db.execute(`SELECT p.id, p.name, p.price, p.stock_quantity AS stockQuantity,
+      const [rows] = await db.execute(`SELECT p.id, p.name, p.price, ${availableStock} AS stockQuantity,
         c.id AS categoryId, c.name AS categoryName, ${firstImage('url', 'imageUrl')}, ${firstImage('alt_text', 'imageAlt')}
         ${from} ORDER BY p.id LIMIT ? OFFSET ?`, [...params, String(limit), String(offset)]);
       return { rows, total: Number(total) };
     },
     async findProduct(productId) {
-      const [rows] = await db.execute(`SELECT p.id, p.name, p.description, p.price, p.stock_quantity AS stockQuantity,
+      const [rows] = await db.execute(`SELECT p.id, p.name, p.description, p.price, ${availableStock} AS stockQuantity,
         c.id AS categoryId, c.name AS categoryName
         FROM products p JOIN categories c ON c.id = p.category_id WHERE p.id = ? AND ${visible}`, [productId]);
       if (!rows.length) return null;

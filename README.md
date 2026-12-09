@@ -7,6 +7,7 @@ ByteTech is a computer hardware and software store built with React, Express and
 - **A3 · Cart.** Add, update and remove items. The server checks stock and calculates the total. The cart persists after logout.
 - **A4 · Accounts.** Register, log in, log out and save delivery addresses.
 - **A6 · Sandbox payments.** Pay an existing order in RON using Stripe Checkout. A signed webhook confirms payment. [Stripe setup and test order](backend/api.md#stripe-sandbox)
+- **A7 · Stock.** Payment reserves stock, confirmation deducts it, and cancellation restores a paid order’s stock. [Stock and checkout integration](backend/api.md#stock-management)
 
 ## Run locally
 
