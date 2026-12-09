@@ -1,6 +1,6 @@
 # ByteTech API reference
 
-The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3), accounts with saved delivery addresses (A4), Stripe sandbox payments (A6) and stock management (A7). All amounts are in RON.
+The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3), accounts with saved delivery addresses (A4), Stripe sandbox payments (A6) and stock management (A7). A10 protects the existing API and administration entry points. All amounts are in RON.
 
 ## Database setup
 
@@ -41,6 +41,8 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | POST | `/cart/items` | Signed in + CSRF | `{ productId, quantity }` adds/increments → 201 `{ cart }`. |
 | PATCH | `/cart/items/:productId` | Signed in + CSRF | `{ quantity }` sets the absolute quantity → `{ cart }`. |
 | DELETE | `/cart/items/:productId` | Signed in + CSRF | No body needed; removes the line → `{ cart }`. Repeating is safe. |
+| GET | `/admin/session` | Admin | Returns `{ user }` for a current administrator session. |
+| PATCH | `/admin/orders/:id/status` | Admin + CSRF | `{ status: "cancelled" }` → `{ order: { id, status } }`. |
 
 Registration trims names, lowercases/trims email and always creates a customer. Passwords are 15–128 characters, are not trimmed, and are stored only as Argon2id hashes. Registration does not log in automatically. Login and registration each allow 20 attempts per IP per 15 minutes, using process-local rate-limit counters.
 
@@ -119,10 +121,10 @@ Errors use `{ error: "message", fields?: { ... } }`. Handle: 400 invalid input/J
 
 From the root, `npm --prefix backend test` covers catalog pagination, product-name search, account sessions, CSRF, shared-address privacy, cart ownership, stock limits and RON totals.
 
-For real database checks, create a **separate empty database** ending in `_test` (for example `bytetech_week7_test`) and a test user with privileges only on that database. From `backend/`:
+For real database checks, create a **separate empty database** ending in `_test` (for example `bytetech_test`) and a test user with privileges only on that database. Run this from the repository root:
 
 ```sh
-TEST_DB_DATABASE=bytetech_week7_test DB_USER=your_test_user DB_PASSWORD=your_test_password npm run test:integration
+TEST_DB_DATABASE=bytetech_test DB_USER=your_test_user DB_PASSWORD=your_test_password npm test
 ```
 
 Set `DB_HOST`/`DB_PORT` or optional `DB_SOCKET` as needed. This command applies migrations to the test database and removes only its own uniquely named fixtures afterward; the schema remains. It refuses a missing/non-test database name. Its eight account/cart scenarios verify migration reruns, SQL persistence, concurrent shared-address saves, concurrent cart additions, transactions, foreign keys, unique/check constraints and user deletion. Those test products are temporary fixtures. The catalog scenarios run the A1 seed twice in the test database to confirm it creates no duplicates, then read the seeded categories, pages and product details through the API; the seeded catalog stays in the test database.
@@ -132,10 +134,10 @@ Payment and stock tests cover signed confirmations, session retries, concurrent 
 ## Stripe sandbox
 
 1. Select a sandbox in the Stripe Dashboard. Copy its secret key (`sk_test_…`) to `STRIPE_SECRET_KEY` in the repository-root `.env`. Hosted Checkout uses the URL returned by the backend. [Stripe API keys](https://docs.stripe.com/keys)
-2. Install the Stripe CLI, run `stripe login`, and authorize the **same sandbox**. Start the forwarder below and keep it running. The CLI handles local delivery without a public URL. [Install the CLI](https://docs.stripe.com/stripe-cli/install) · [Local webhook forwarding](https://docs.stripe.com/cli/listen)
+2. Install the Stripe CLI, then start the forwarder from the repository root and keep it running. The script uses the sandbox key configured in `.env` and forwards to the configured API port. [Install the CLI](https://docs.stripe.com/stripe-cli/install) · [Local webhook forwarding](https://docs.stripe.com/cli/listen)
 
    ```sh
-   stripe listen --events checkout.session.completed,checkout.session.expired --forward-to http://localhost:3000/api/v1/webhooks/stripe
+   ./start-stripe.sh
    ```
 
 3. Copy the listener’s `whsec_…` value to `STRIPE_WEBHOOK_SECRET` in the same private `.env`. Restart the backend after editing it. On an existing P2 checkout, install the new backend dependency and apply the migration once with `npm --prefix backend ci` and `npm --prefix backend run db:migrate`. Start the API and storefront as described in the README.
@@ -168,3 +170,22 @@ If the API reports that an old attempt needs reconciliation, check the sandbox p
 - `PATCH /api/v1/admin/orders/:id/status` accepts `{"status":"cancelled"}` with an admin session and CSRF token. A paid order with a recorded deduction restores exactly those quantities once. A new order can be cancelled once it has no pending payment. For an open Stripe attempt, expire the Checkout Session in Stripe and let its webhook reach ByteTech before retrying cancellation. The stock cancellation endpoint leaves the Stripe payment record intact. [Expire a Checkout Session](https://docs.stripe.com/api/checkout/sessions/expire)
 
 For A5, create the New order and freeze its purchased groups and products in one transaction at `READ COMMITTED`. Call `reserveOrderStock(tx, orderId)` after saving those lines when reserving during checkout. If checkout locks cart rows, take the product locks first as the cart API does. The payment endpoint checks and refreshes any existing hold before opening Stripe. A9 can reuse the cancellation handler when adding the other status transitions. When A9 edits on-hand stock, use the product lock and preserve enough units to cover existing holds.
+
+## Frontend handoff
+
+The storefront already uses `apiRequest` for JSON reads and `apiWrite` for JSON mutations. Both send the HttpOnly session cookie via `credentials: 'include'`. Writes fetch a CSRF token from `/auth/csrf` and send it as `X-CSRF-Token`. The API validates the configured origin, request fields and IDs, uses bound SQL parameters, and derives identity, ownership and role from the session. Stripe uses a signed webhook on the raw request body.
+
+### Administration access
+
+- Link to `/admin` with a browser navigation so the storefront server checks access before serving the page. Put admin screens under that prefix. An admin layout should also check `GET /api/v1/admin/session` before rendering nested routes reached through client-side navigation. The API returns `401` for a missing or expired session and `403` for a signed-in customer.
+- The Vite development and preview servers use the same `VITE_API_URL` as the storefront to verify direct requests to `/admin` and nested pages. If the API is unavailable, the page server returns `503`. Keep the API and storefront on the same host for local sessions. A deployed frontend must check this permission before serving `/admin` routes.
+- Add admin handlers to `backend/src/admin/routes.js` or to routers mounted there. The entire namespace requires an administrator, and all writes require CSRF. Apply `security.requireJsonWrite` to JSON-writing admin routes. An image-upload route can accept `multipart/form-data` under the same authorization and CSRF middleware, with its own file type and size validation. Use browser `FormData` and let the browser set the content type for that upload.
+- For a local admin test, register a test account and assign it the `admin` role from your local MySQL administrator session. Public registration always creates a customer.
+
+### Routes still needed
+
+| Requirement | Routes planned at P2 | Frontend integration |
+| --- | --- | --- |
+| A5 checkout | `GET /shipping-methods`, `POST /checkout` | Collect the customer’s saved address and delivery choice. After the server creates the order, continue to the existing order payment screen. |
+| A8 order history | `GET /orders`, `GET /orders/:id` | Show the logged-in customer's orders, purchased products, dates, totals and statuses. |
+| A9 administration | `/admin/products`, `/admin/categories`, `/admin/products/:id/images`, `/admin/orders`, `/admin/orders/:id` | Product and category management, images, and filtered order reads use the guarded admin router. The existing status endpoint supports cancellation. Shipping and delivery transitions remain to be added. |
