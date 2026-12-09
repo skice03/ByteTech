@@ -50,6 +50,8 @@ test('hosted Checkout uses the frozen RON total, stable attempt key and server r
       assert.deepEqual(params.metadata, { application: 'bytetech', attempt: key });
       assert.equal(params.line_items[0].price_data.unit_amount, 1299);
       assert.equal(params.line_items[0].price_data.currency, 'ron');
+      assert.deepEqual(params.allowed_payment_method_types, ['card']);
+      assert.equal(Object.hasOwn(params, 'payment_method_types'), false);
       assert.equal(params.adaptive_pricing.enabled, false);
       assert.equal(params.success_url, 'http://localhost:5173/orders/3/payment?return=success');
       return { id: 'cs_test_fixture' };

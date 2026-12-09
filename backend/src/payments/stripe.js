@@ -21,7 +21,7 @@ export function minorUnits(amount) {
 export async function openSession(gateway, attempt, origin) {
   const returnPage = origin + '/orders/' + attempt.orderId + '/payment';
   const params = {
-    mode: 'payment', payment_method_types: ['card'], adaptive_pricing: { enabled: false },
+    mode: 'payment', allowed_payment_method_types: ['card'], adaptive_pricing: { enabled: false },
     client_reference_id: String(attempt.orderId),
     metadata: { application: 'bytetech', attempt: attempt.idempotencyKey },
     line_items: [{ quantity: 1, price_data: {
