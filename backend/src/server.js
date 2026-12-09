@@ -1,10 +1,12 @@
 import { readConfig } from './config.js';
 import { createDatabase } from './database.js';
 import { createApp } from './app.js';
+import { sandboxStripe } from './payments/stripe.js';
 
 const config = readConfig();
 const db = createDatabase(config.database);
-const server = createApp({ db, corsOrigin: config.corsOrigin, sessionOptions: config.sessionOptions }).listen(config.port, () => {
+const gateway = sandboxStripe(process.env.STRIPE_SECRET_KEY, process.env.STRIPE_WEBHOOK_SECRET);
+const server = createApp({ db, gateway, corsOrigin: config.corsOrigin, sessionOptions: config.sessionOptions }).listen(config.port, () => {
   console.info(`ByteTech API listening on http://localhost:${config.port}/api/v1`);
 });
 

@@ -1,6 +1,6 @@
 # ByteTech API reference
 
-The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3) and accounts with saved delivery addresses (A4). All amounts are in RON.
+The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3) and accounts with saved delivery addresses (A4), and Stripe sandbox payments (A6). All amounts are in RON.
 
 ## Database setup
 
@@ -8,7 +8,7 @@ To create the MySQL database and user, configure `.env` and start the API, follo
 
 `.env` is local and ignored by Git. `.env.example` contains public example values, not live credentials. `CORS_ORIGIN` must be the exact frontend origin, normally `http://localhost:5173`, with no trailing slash. `SESSION_TTL_HOURS` defaults to 24 (allowed: 1–168); existing configuration files can omit it. `NODE_ENV=production` enables Secure cookies and requires HTTPS. An optional `DB_SOCKET` can select a local Unix socket instead of TCP.
 
-The migration creates eight application tables from the agreed 15-table design: `users`, `user_sessions`, `user_addresses`, `user_address_links`, `categories`, `products`, `product_images`, and `cart_items`. Run `npm --prefix backend run db:seed` after the migration to load the A1 catalog from `backend/seed/catalog.js`. The seed matches categories and products by name, so running it again updates the same rows (and resets demo stock) instead of adding duplicates; product IDs, carts and any additional images are preserved. The remaining seven tables will be added with their respective features.
+Migration 001 creates the eight account, catalog and cart tables. Migration 002 adds shipping methods, orders, order items, order-item products, payments and payment events. It adds Standard and Express delivery at 12.00 and 20.00 RON. Stock reservations are scheduled for A7. The catalog seed can be rerun to update the same products and reset their demo stock.
 
 `_schema_migrations` is internal migration bookkeeping. Running `db:migrate` again skips applied files and checks their checksums. Add a new numbered SQL file for subsequent changes. MySQL DDL commits implicitly: if a migration partially fails, inspect the affected tables before retrying. This initial migration expects an empty application database; it does not convert a database manually created from the full design.
 
@@ -125,4 +125,36 @@ TEST_DB_DATABASE=bytetech_week7_test DB_USER=your_test_user DB_PASSWORD=your_tes
 
 Set `DB_HOST`/`DB_PORT` or optional `DB_SOCKET` as needed. This command applies migrations to the test database and removes only its own uniquely named fixtures afterward; the schema remains. It refuses a missing/non-test database name. Its eight account/cart scenarios verify migration reruns, SQL persistence, concurrent shared-address saves, concurrent cart additions, transactions, foreign keys, unique/check constraints and user deletion. Those test products are temporary fixtures. The catalog scenarios run the A1 seed twice in the test database to confirm it creates no duplicates, then read the seeded categories, pages and product details through the API; the seeded catalog stays in the test database.
 
-The current checks cover A1–A4. Payment confirmation tests are planned with the Stripe integration.
+Payment tests also exercise signed event processing, owner-only access, session retries and MySQL transactions. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
+
+## Stripe sandbox
+
+1. Select a sandbox in the Stripe Dashboard. Copy its secret key (`sk_test_…`) to `STRIPE_SECRET_KEY` in the repository-root `.env`. Hosted Checkout uses the URL returned by the backend. [Stripe API keys](https://docs.stripe.com/keys)
+2. Install the Stripe CLI, run `stripe login`, and authorize the **same sandbox**. Start the forwarder below and keep it running. The CLI handles local delivery without a public URL. [Install the CLI](https://docs.stripe.com/stripe-cli/install) · [Local webhook forwarding](https://docs.stripe.com/cli/listen)
+
+   ```sh
+   stripe listen --events checkout.session.completed,checkout.session.expired --forward-to http://localhost:3000/api/v1/webhooks/stripe
+   ```
+
+3. Copy the listener’s `whsec_…` value to `STRIPE_WEBHOOK_SECRET` in the same private `.env`. Restart the backend after editing it. On an existing P2 checkout, install the new backend dependency and apply the migration once with `npm --prefix backend ci` and `npm --prefix backend run db:migrate`. Start the API and storefront as described in the README.
+4. Sign in to ByteTech and save a delivery address. For a standalone A6 test, run the command below from the repository root with your **ByteTech customer email**. Each run creates one new unpaid order for one in-stock product and the cheapest active delivery method. Open the printed link as that customer.
+
+   ```sh
+   npm --prefix backend run payment:demo-order -- customer@example.com
+   ```
+
+5. Click **Pay with Stripe (test)**. Try the decline card `4000 0000 0000 0002`. The order stays **Unpaid** and Checkout allows another attempt. Then try `4242 4242 4242 4242`, a future expiry and any three-digit CVC. After the CLI reports HTTP 200 for `checkout.session.completed`, the order page should show **paid**. Use **Refresh status** if the redirect arrived first. [Stripe test cards](https://docs.stripe.com/testing)
+
+### Checkout integration
+
+| Method | Route under `/api/v1` | Access and result |
+| --- | --- | --- |
+| POST | `/orders/:id/payment-session` | Owner + CSRF. Send `{}` to receive `{ url }` for hosted Checkout. |
+| GET | `/orders/:id/payment` | Owner. Returns `{ order: { id, orderNumber, status, total } }`. |
+| POST | `/webhooks/stripe` | Stripe signature on the raw request body. Returns 200 after committing a recognized event or ignoring an unrelated one. |
+
+A5 should create the order and its frozen lines in one transaction using the customer's cart, owned address and selected delivery method. Once committed, send the customer to `/orders/<id>/payment` or call the session endpoint and redirect to its URL. The order total includes delivery. The demo-order script is a local substitute for that first step.
+
+ByteTech reuses a pending attempt and its Stripe idempotency key. A decline leaves the session available for retry. A signed expiration closes the attempt so the customer can start another. A signed paid completion must match the order, attempt, session, amount and RON currency. Its event receipt, successful payment and order update commit together. The A7 stock deduction belongs in this same transaction. The return URL only reads order status. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
+
+If the API reports that an old attempt needs reconciliation, check the sandbox payment and event history for the order number before retrying. ByteTech stops reissuing an unbound session creation near Stripe’s 24-hour idempotency window to avoid a second charge. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
