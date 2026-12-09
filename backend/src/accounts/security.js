@@ -8,6 +8,7 @@ export const verifyPassword = (hash, password) => argon2.verify(hash, password);
 export const hashToken = token => createHash('sha256').update(token).digest('hex');
 const opaqueToken = () => randomBytes(32).toString('hex');
 const isOpaqueToken = token => typeof token === 'string' && /^[a-f0-9]{64}$/.test(token);
+const isRead = req => ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
 function equal(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return false;
@@ -35,15 +36,28 @@ export function createSessionSecurity({ store, origin, secureCookies = false, se
     const match = /^([a-f0-9]{64})\.(\d{13})\.([a-f0-9]{64})$/.exec(token);
     return Boolean(match && Number(match[2]) > Date.now() && equal(match[3], sign(match[1], match[2])));
   }
+  function protectCsrf(req, res, next) {
+    const token = req.get('X-CSRF-Token'), cookie = req.cookies[names.csrf];
+    const valid = equal(token, cookie) && (req.account
+      ? isOpaqueToken(token) && equal(hashToken(token), req.account.csrfTokenHash)
+      : validChallenge(token));
+    if (!valid) throw new HttpError(403, 'Invalid CSRF token. Request a token from /api/v1/auth/csrf.');
+    next();
+  }
   return {
     trustedOrigin(req, res, next) {
-      if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+      if (isRead(req)) return next();
       let source = req.get('Origin');
       if (!source && req.get('Referer')) {
         try { source = new URL(req.get('Referer')).origin; } catch { /* Reject below. */ }
       }
       if (source !== origin) throw new HttpError(403, 'Request origin is not allowed.');
-      if (req.method !== 'DELETE' && !req.is('application/json')) throw new HttpError(415, 'Use Content-Type: application/json.');
+      next();
+    },
+    requireJsonWrite(req, res, next) {
+      if (!isRead(req) && req.method !== 'DELETE' && !req.is('application/json')) {
+        throw new HttpError(415, 'Use Content-Type: application/json.');
+      }
       next();
     },
     async attachSession(req, res, next) {
@@ -59,13 +73,14 @@ export function createSessionSecurity({ store, origin, secureCookies = false, se
       }
       next();
     },
-    protectCsrf(req, res, next) {
-      const token = req.get('X-CSRF-Token'), cookie = req.cookies[names.csrf];
-      const valid = equal(token, cookie) && (req.account
-        ? isOpaqueToken(token) && equal(hashToken(token), req.account.csrfTokenHash)
-        : validChallenge(token));
-      if (!valid) throw new HttpError(403, 'Invalid CSRF token. Request a token from /api/v1/auth/csrf.');
+    requireAdmin(req, res, next) {
+      if (req.account?.user.role !== 'admin') throw new HttpError(403, 'Administrator access required.');
       next();
+    },
+    protectCsrf,
+    protectWrites(req, res, next) {
+      if (isRead(req)) return next();
+      protectCsrf(req, res, next);
     },
     async csrfToken(req, res) {
       let token = req.cookies[names.csrf];
