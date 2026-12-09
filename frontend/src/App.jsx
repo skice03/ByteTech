@@ -7,6 +7,7 @@ import CartPage from './pages/CartPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import CatalogPage from './pages/CatalogPage.jsx';
 import ProductPage from './pages/ProductPage.jsx';
+import PaymentPage from './pages/PaymentPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
 function CategoryNav() {
@@ -93,6 +94,7 @@ export default function App() {
           <Route path="/cart" element={<SignedIn user={user}><CartPage key={user?.id} /></SignedIn>} />
           <Route path="/categories/:categoryId" element={<CatalogPage />} />
           <Route path="/products/:productId" element={<ProductPage user={user} />} />
+          <Route path="/orders/:orderId/payment" element={<SignedIn user={user}><PaymentPage key={user?.id} /></SignedIn>} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
