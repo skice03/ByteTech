@@ -3,16 +3,12 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { migrate } from '../../scripts/migrate.js';
 import { createApp } from '../../src/app.js';
-import { readConfig } from '../../src/config.js';
+import { readConfig, testDatabaseName } from '../../src/config.js';
 import { createDatabase } from '../../src/database.js';
 import { hashToken } from '../../src/accounts/security.js';
 import { address, client } from '../helpers.js';
 
-// Explicit opt-in: never migrate or write fixtures to the development database.
-const testDatabase = process.env.TEST_DB_DATABASE;
-if (!testDatabase || !/^[a-zA-Z0-9_]+_test$/.test(testDatabase)) {
-  throw new Error('Set TEST_DB_DATABASE to a dedicated database ending in _test. See backend/api.md#verification.');
-}
+const testDatabase = testDatabaseName();
 const config = readConfig({ ...process.env, DB_DATABASE: testDatabase });
 
 test('A4/A3 with MySQL migrations, persistence, constraints and concurrent requests', async t => {

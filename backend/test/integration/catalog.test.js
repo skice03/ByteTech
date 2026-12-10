@@ -4,17 +4,12 @@ import test from 'node:test';
 import { migrate } from '../../scripts/migrate.js';
 import { seedCatalog } from '../../scripts/seed-catalog.js';
 import { createApp } from '../../src/app.js';
-import { readConfig } from '../../src/config.js';
+import { readConfig, testDatabaseName } from '../../src/config.js';
 import { createDatabase } from '../../src/database.js';
 import { catalog } from '../../seed/catalog.js';
 import { client } from '../helpers.js';
 
-// Explicit opt-in: never migrate or seed the development database from tests.
-const testDatabase = process.env.TEST_DB_DATABASE;
-if (!testDatabase || !/^[a-zA-Z0-9_]+_test$/.test(testDatabase)) {
-  throw new Error('Set TEST_DB_DATABASE to a dedicated database ending in _test. See backend/api.md#verification.');
-}
-const config = readConfig({ ...process.env, DB_DATABASE: testDatabase });
+const config = readConfig({ ...process.env, DB_DATABASE: testDatabaseName() });
 const names = catalog.flatMap(category => category.products.map(item => item.name));
 
 test('A1 seed and catalog reads with MySQL', async t => {

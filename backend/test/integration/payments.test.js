@@ -3,15 +3,14 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import Stripe from 'stripe';
 import { createApp } from '../../src/app.js';
-import { readConfig } from '../../src/config.js';
+import { readConfig, testDatabaseName } from '../../src/config.js';
 import { createDatabase, withTransaction } from '../../src/database.js';
 import { migrate } from '../../scripts/migrate.js';
 import { sandboxStripe } from '../../src/payments/stripe.js';
 import { reserveOrderStock } from '../../src/stock/store.js';
 import { client } from '../helpers.js';
 
-const name = process.env.TEST_DB_DATABASE;
-if (!name || !/^[a-zA-Z0-9_]+_test$/.test(name)) throw new Error('Use a dedicated TEST_DB_DATABASE ending in _test.');
+const name = testDatabaseName();
 test('signed sandbox callbacks, concurrent reservations and cancellation preserve order inventory', async () => {
   const options = readConfig({ ...process.env, DB_DATABASE: name }).database;
   await migrate(options);

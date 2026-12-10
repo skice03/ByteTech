@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
-import { readConfig } from '../src/config.js';
+import { readConfig, testDatabaseName } from '../src/config.js';
 import { hashToken, verifyPassword } from '../src/accounts/security.js';
 import { client, memoryStores, address, testPassword } from './helpers.js';
 
@@ -244,4 +244,12 @@ test('configuration validates origins, ports and session duration', () => {
   for (const CORS_ORIGIN of ['*','http://','https://example.test/path','https://example.test/']) assert.throws(()=>readConfig({...env,CORS_ORIGIN}));
   for (const SESSION_TTL_HOURS of ['0','169','bad']) assert.throws(()=>readConfig({...env,SESSION_TTL_HOURS}));
   assert.throws(()=>readConfig({...env,PORT:'0'}));
+});
+
+test('integration setup selects a distinct test schema even on case-insensitive MySQL hosts', () => {
+  assert.equal(testDatabaseName({ DB_DATABASE: 'shop' }), 'shop_test');
+  assert.equal(testDatabaseName({ DB_DATABASE: 'shop', TEST_DB_DATABASE: 'qa_test' }), 'qa_test');
+  assert.throws(() => testDatabaseName({ DB_DATABASE: 'SHOP_TEST', TEST_DB_DATABASE: 'shop_test' }));
+  assert.throws(() => testDatabaseName({ DB_DATABASE: 'shop', TEST_DB_DATABASE: 'ordinary' }));
+  assert.throws(() => testDatabaseName({}));
 });

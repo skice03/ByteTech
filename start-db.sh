@@ -9,9 +9,16 @@ if [[ $# -gt 1 || ( -n "$mode" && "$mode" != --server-only && "$mode" != --seed 
 fi
 
 if [[ ! -e .env ]]; then
-  (umask 077; set -C; cat .env.example > .env)
-  echo "Created .env. Set DB_PASSWORD to your ByteTech MySQL user's password."
-  mode=--server-only
+  node --input-type=module <<'JS'
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+const example = readFileSync('.env.example', 'utf8');
+const password = randomBytes(24).toString('base64url') + 'aA1!';
+try {
+  writeFileSync('.env', example.replace(/^DB_PASSWORD=$/m, 'DB_PASSWORD=' + password), { flag: 'wx', mode: 0o600 });
+  console.log('Created private .env with a new MySQL app password. For an existing MySQL account, set its password in .env.');
+} catch (error) { if (error.code !== 'EEXIST') throw error; }
+JS
 fi
 
 db_host=$(node --env-file=.env -p 'process.env.DB_HOST || "127.0.0.1"')
@@ -32,7 +39,7 @@ if ! command -v mysqladmin >/dev/null; then
 fi
 
 if ! mysql_running; then
-  config=${BYTETECH_MYSQL_DEFAULTS_FILE:-}
+  config=$(node --env-file=.env -p 'process.env.BYTETECH_MYSQL_DEFAULTS_FILE || ""')
   private_dir="$HOME/Library/Application Support/ByteTech"
   if [[ -z "$config" && "$db_socket" == "$private_dir/mysql.sock" ]]; then
     config="$private_dir/my.cnf"
@@ -72,8 +79,5 @@ if [[ ! -d backend/node_modules/mysql2 ]] ||
   npm --prefix backend ci
   cp backend/package-lock.json backend/node_modules/.bytetech-lock.json
 fi
-if ! npm --prefix backend run db:migrate; then
-  echo "Check the migration error above and the database setup in README.md." >&2
-  exit 1
-fi
+npm --prefix backend run db:setup
 if [[ "$mode" == --seed ]]; then npm --prefix backend run db:seed; fi

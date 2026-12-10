@@ -6,6 +6,15 @@ function port(value, fallback, name) {
   return number;
 }
 
+export function testDatabaseName(env = process.env) {
+  const name = env.TEST_DB_DATABASE ?? `${env.DB_DATABASE}_test`;
+  if (!env.DB_DATABASE || !/^[a-zA-Z0-9_]+_test$/.test(name) || name.length > 64 ||
+      name.toLowerCase() === env.DB_DATABASE.toLowerCase()) {
+    throw new Error('Choose a separate TEST_DB_DATABASE ending in _test.');
+  }
+  return name;
+}
+
 export function readConfig(env = process.env) {
   if (!env.DB_PASSWORD || !env.DB_USER || !env.DB_DATABASE) {
     throw new Error('Configure DB_USER, DB_PASSWORD and DB_DATABASE in the root .env file.');
