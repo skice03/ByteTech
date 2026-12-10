@@ -53,6 +53,9 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
+    if (error instanceof URIError && error.status === 400) {
+      return res.status(400).json({ error: 'Invalid URL encoding.' });
+    }
     if (error.type === 'entity.parse.failed') {
       return res.status(400).json({ error: 'Invalid JSON.' });
     }

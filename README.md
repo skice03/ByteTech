@@ -25,7 +25,7 @@ CREATE USER 'bytetech'@'localhost' IDENTIFIED BY 'your_local_password';
 GRANT ALL PRIVILEGES ON bytetech.* TO 'bytetech'@'localhost';
 ```
 
-3. Run `./start-db.sh --seed` once to apply the migrations and load the sample products.
+3. Run `./start-db.sh --seed` to apply the migrations and load the sample catalog. After an empty reset, this also restores the Standard and Express delivery options. Use `./start-db.sh` alone to skip seeding.
 
 For a custom socket, set `DB_SOCKET` in `.env`. To start a private MySQL instance, pass the path to its existing `my.cnf` in `BYTETECH_MYSQL_DEFAULTS_FILE`. The start script also recognizes the local ByteTech MySQL configuration in `~/Library/Application Support/ByteTech/` on Mac.
 

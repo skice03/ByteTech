@@ -30,8 +30,13 @@ export async function apiRequest(path, options = {}) {
   return body;
 }
 
-export async function apiWrite(method, path, data) {
-  const { csrfToken } = await apiRequest('/auth/csrf');
+export async function apiWrite(method, path, data, expectedUserId = null) {
+  const { csrfToken, userId } = await apiRequest('/auth/csrf');
+  // Cookies are shared by tabs. A form opened by one customer must not submit as another.
+  if (userId !== expectedUserId) {
+    window.dispatchEvent(new Event('bytetech-session-changed'));
+    throw new ApiError(409, 'Your sign-in changed. Review the page before trying again.');
+  }
   return apiRequest(path, {
     method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
     body: JSON.stringify(data)

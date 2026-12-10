@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { apiWrite, formatPrice, useApi } from '../api.js';
 
-export default function CartPage() {
+export default function CartPage({ userId }) {
   const { data, error, loading, replaceData } = useApi('/cart');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -13,7 +13,7 @@ export default function CartPage() {
     setProblem('');
     try {
       const body = quantity === undefined ? undefined : { quantity };
-      const result = await apiWrite(method, `/cart/items/${id}`, body);
+      const result = await apiWrite(method, `/cart/items/${id}`, body, userId);
       replaceData(result);
     } catch (failure) {
       setProblem(failure.message);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { apiWrite, formatPrice, useApi } from '../api.js';
 
-export default function PaymentPage() {
+export default function PaymentPage({ userId }) {
   const { orderId } = useParams();
   const [query] = useSearchParams();
   const { data, error, loading } = useApi('/orders/' + orderId + '/payment');
@@ -12,7 +12,7 @@ export default function PaymentPage() {
     setOpening(true);
     setProblem('');
     try {
-      const session = await apiWrite('POST', '/orders/' + orderId + '/payment-session', {});
+      const session = await apiWrite('POST', '/orders/' + orderId + '/payment-session', {}, userId);
       window.location.assign(session.url);
     } catch (issue) {
       setProblem(issue.message);

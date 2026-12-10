@@ -25,7 +25,7 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET | `/` | Public | API name/version. |
 | GET | `/health` | Public | Server liveness. |
 | GET | `/ready` | Public | MySQL connectivity; 503 if unavailable. |
-| GET | `/auth/csrf` | Public or signed in | Sets a CSRF cookie; returns `{ csrfToken }`. |
+| GET | `/auth/csrf` | Public or signed in | Sets a CSRF cookie and returns `{ csrfToken, userId }`. Guests receive `userId: null`. |
 | POST | `/auth/register` | Public + CSRF | `{ firstName, lastName, email, password }` → 201 `{ user }`. |
 | POST | `/auth/login` | Public + CSRF | `{ email, password }` → `{ user, csrfToken }` and session cookies. |
 | POST | `/auth/logout` | Signed in + CSRF | Send `{}` → 204, no response body. |
@@ -174,6 +174,8 @@ For A5, create the New order and freeze its purchased groups and products in one
 ## Frontend handoff
 
 The storefront already uses `apiRequest` for JSON reads and `apiWrite` for JSON mutations. Both send the HttpOnly session cookie via `credentials: 'include'`. Writes fetch a CSRF token from `/auth/csrf` and send it as `X-CSRF-Token`. The API validates the configured origin, request fields and IDs, uses bound SQL parameters, and derives identity, ownership and role from the session. Stripe uses a signed webhook on the raw request body.
+
+For signed-in forms call `apiWrite(method, path, data, user.id)` with the account shown on screen. The helper checks it against the current CSRF response before sending the write. A login or logout in another tab refreshes the storefront. Anonymous registration and login use the default of `null`.
 
 ### Administration access
 

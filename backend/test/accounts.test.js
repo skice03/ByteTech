@@ -46,9 +46,11 @@ test('invalid account fields, short passwords and administrator-role injection a
 
 test('login uses HttpOnly cookies and stores session/CSRF hashes without exposing password hashes', async () => {
   const { browser, memory } = setup();
+  assert.equal((await browser.csrf()).body.userId, null);
   await browser.register('person@example.test');
   const response = await browser.login('person@example.test');
   assert.equal(response.status, 200);
+  assert.equal((await browser.csrf()).body.userId, response.body.user.id);
   assert.ok(response.headers['set-cookie'].every(cookie => cookie.includes('HttpOnly') && cookie.includes('SameSite=Lax')));
   const raw = browser.cookies.get('bytetech_session');
   assert.equal(memory.sessions.has(raw), false);
@@ -175,7 +177,7 @@ test('invalid address fields are rejected before storage', async () => {
   const { browser, memory } = setup();
   await browser.register('person@example.test');
   await browser.login('person@example.test');
-  for (const input of [{...address,city:''},{...address,phone:'bad'},{...address,addressLine:'x'.repeat(256)},{...address,postalCode:'<bad>'}]) {
+  for (const input of [{...address,city:''},{...address,phone:'bad'},{...address,addressLine:'x'.repeat(256)},{...address,postalCode:'<bad>'},{...address,postalCode:'---'}]) {
     assert.equal((await browser.post('/addresses',input)).status,400);
   }
   assert.equal(memory.locations.length,0);
@@ -223,6 +225,7 @@ test('health routes, CORS, unknown routes and JSON error responses remain availa
   assert.equal(health.headers['access-control-allow-credentials'],'true');
   assert.equal((await browser.request('GET','/ready')).status,503);
   assert.equal((await browser.request('GET','/missing')).status,404);
+  assert.equal((await browser.request('GET','/products/%')).status,400);
   assert.equal((await browser.request('POST','/missing',undefined,{rawBody:'{broken'})).status,400);
   assert.equal((await browser.request('POST','/missing',{data:'x'.repeat(110000)})).status,413);
   for (const headers of [

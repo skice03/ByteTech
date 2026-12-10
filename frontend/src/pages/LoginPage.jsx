@@ -37,7 +37,7 @@ export default function LoginPage({ user, onLogin }) {
   if (user === undefined) return <p role="status">Checking your session…</p>;
   if (user) {
     const from = state?.from;
-    const destination = typeof from === 'string' && /^\/(cart|account|products\/\d+|orders\/\d+\/payment)$/.test(from) ? from : '/account';
+    const destination = typeof from === 'string' && /^\/(cart|account|products\/\d+|orders\/\d+\/payment(?:\?return=success)?)$/.test(from) ? from : '/account';
     return <Navigate to={destination} replace />;
   }
   return (
