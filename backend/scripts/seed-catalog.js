@@ -6,6 +6,9 @@ import { catalog } from '../seed/catalog.js';
 // Refresh the catalog data on reruns and leave existing inventory counts intact.
 export async function seedCatalog(db) {
   return withTransaction(db, async connection => {
+    // Schema-only resets also empty delivery options. Preserve existing settings on reruns.
+    await connection.execute(`INSERT INTO shipping_methods (name, cost) VALUES ('Standard', 12.00), ('Express', 20.00)
+      ON DUPLICATE KEY UPDATE id = shipping_methods.id`);
     let products = 0, images = 0;
     for (const category of catalog) {
       const [result] = await connection.execute(`INSERT INTO categories (name, is_active) VALUES (?, TRUE)
