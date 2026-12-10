@@ -118,9 +118,14 @@ test('signed sandbox callbacks, concurrent reservations and cancellation preserv
     assert.equal(await read(), 'new');
     // Simulate delivery reaching the API before Stripe's session-creation response was saved.
     await db.execute('UPDATE payments SET stripe_checkout_session_id=NULL WHERE idempotency_key=?', [paid.metadata.attempt]);
+    // The customer's session can end while the payment processor is confirming the order.
+    assert.equal((await buyer.post('/auth/logout', {})).status, 204);
+    assert.equal((await buyer.request('GET', status)).status, 401);
+    assert.equal((await buyer.post(start(orderId), {})).status, 401);
     const repeats = await Promise.all([deliver(paid, 'checkout.session.completed', eventId), deliver(paid, 'checkout.session.completed', eventId)]);
     assert.deepEqual(repeats.map(r => r.status), [200,200]);
     assert.equal((await deliver(paid, 'checkout.session.completed')).status, 200);
+    assert.equal((await buyer.login(emails[0])).status, 200);
     assert.equal(await read(), 'paid');
     assert.equal((await buyer.post(start(orderId), {})).status, 409);
     assert.equal(await onHand(), 0);

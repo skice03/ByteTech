@@ -38,7 +38,7 @@ function AddToCart({ product, user }) {
     setError('');
     setBusy(true);
     try {
-      await apiWrite('POST', '/cart/items', { productId: product.id, quantity });
+      await apiWrite('POST', '/cart/items', { productId: product.id, quantity }, user.id);
       navigate('/cart');
     } catch (problem) {
       setError(problem.message);

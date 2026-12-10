@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { apiRequest, apiWrite, useApi } from './api.js';
 import ProductSearch from './components/ProductSearch.jsx';
@@ -25,15 +25,25 @@ function CategoryNav() {
 function SignedIn({ user, children }) {
   const location = useLocation();
   if (user === undefined) return <p role="status">Checking your session…</p>;
-  return user ? children : <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  const paymentReturn = location.pathname.endsWith('/payment') && new URLSearchParams(location.search).get('return') === 'success';
+  const from = location.pathname + (paymentReturn ? '?return=success' : '');
+  return user ? children : <Navigate to="/login" replace state={{ from }} />;
 }
 
 export default function App() {
   const [user, setUser] = useState(undefined);
   const [accountError, setAccountError] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+  const sessionChannel = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
+    const channel = new BroadcastChannel('bytetech-session');
+    sessionChannel.current = channel;
+    const reload = () => window.location.reload();
+    const restore = event => { if (event.persisted) reload(); };
+    channel.onmessage = reload;
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('bytetech-session-changed', reload);
     const expire = () => setUser(null);
     window.addEventListener('bytetech-session-expired', expire);
     apiRequest('/users/me', { signal: controller.signal })
@@ -45,6 +55,10 @@ export default function App() {
       });
     return () => {
       controller.abort();
+      channel.close();
+      sessionChannel.current = null;
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('bytetech-session-changed', reload);
       window.removeEventListener('bytetech-session-expired', expire);
     };
   }, []);
@@ -53,7 +67,8 @@ export default function App() {
     setLoggingOut(true);
     setAccountError('');
     try {
-      await apiWrite('POST', '/auth/logout', {});
+      await apiWrite('POST', '/auth/logout', {}, user.id);
+      sessionChannel.current?.postMessage('changed');
       setUser(null);
     } catch (error) {
       if (error.status === 401) setUser(null);
@@ -63,6 +78,7 @@ export default function App() {
     }
   }
   function login(account) {
+    sessionChannel.current?.postMessage('changed');
     setAccountError('');
     setUser(account);
   }
@@ -91,10 +107,10 @@ export default function App() {
           <Route path="/search" element={<CatalogPage search />} />
           <Route path="/login" element={<LoginPage user={user} onLogin={login} />} />
           <Route path="/account" element={<SignedIn user={user}><AccountPage key={user?.id} user={user} /></SignedIn>} />
-          <Route path="/cart" element={<SignedIn user={user}><CartPage key={user?.id} /></SignedIn>} />
+          <Route path="/cart" element={<SignedIn user={user}><CartPage key={user?.id} userId={user?.id} /></SignedIn>} />
           <Route path="/categories/:categoryId" element={<CatalogPage />} />
           <Route path="/products/:productId" element={<ProductPage user={user} />} />
-          <Route path="/orders/:orderId/payment" element={<SignedIn user={user}><PaymentPage key={user?.id} /></SignedIn>} />
+          <Route path="/orders/:orderId/payment" element={<SignedIn user={user}><PaymentPage key={user?.id} userId={user?.id} /></SignedIn>} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

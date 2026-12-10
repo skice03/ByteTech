@@ -26,7 +26,9 @@ export function deliveryAddress(body) {
   if (!/^\+?[0-9 ().-]+$/.test(result.phone) || !/^\d{7,15}$/.test(result.phone.replace(/\D/g, ''))) {
     fields.phone = 'Enter a phone number containing 7 to 15 digits.';
   }
-  if (!/^[\p{L}\p{N} -]+$/u.test(result.postalCode)) fields.postalCode = 'Enter a valid postal code.';
+  if (!/^[\p{L}\p{N} -]+$/u.test(result.postalCode) || !/[\p{L}\p{N}]/u.test(result.postalCode)) {
+    fields.postalCode = 'Enter a valid postal code.';
+  }
   if (Object.keys(fields).length) throw new HttpError(400, 'Validation failed.', fields);
   return result;
 }

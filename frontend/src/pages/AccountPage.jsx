@@ -22,7 +22,7 @@ export default function AccountPage({ user }) {
     setFeedback('');
     setError('');
     try {
-      const { address } = await apiWrite('POST', '/addresses', data);
+      const { address } = await apiWrite('POST', '/addresses', data, user.id);
       const others = addresses.data.addresses.filter(item => item.id !== address.id);
       addresses.replaceData({ addresses: [...others, address] });
       form.reset();

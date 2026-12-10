@@ -98,7 +98,7 @@ export function createSessionSecurity({ store, origin, secureCookies = false, se
         }
         res.cookie(names.csrf, token, { ...cookieOptions, maxAge: challengeDuration });
       }
-      res.json({ csrfToken: token });
+      res.json({ csrfToken: token, userId: req.account?.user.id ?? null });
     },
     async login(req, res, user) {
       const token = opaqueToken(), csrfToken = opaqueToken();
