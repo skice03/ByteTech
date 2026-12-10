@@ -14,32 +14,23 @@ ByteTech is a computer hardware and software store built with React, Express and
 
 Use Node.js 24+ with npm and MySQL 8.4+ with its client tools. Run the scripts from the `ByteTech` repository root.
 
-### First-time setup
-
-1. Run `./start-db.sh --server-only`. It creates a private `.env` from the example if needed. It can start a standard Homebrew MySQL service or reuse a running server. For other installations, start MySQL through your system’s service manager.
-2. If the ByteTech database and user are new, open MySQL as an administrator with `mysql -u root -p` and run the SQL below. Use `-h 127.0.0.1` for TCP or `--socket="/path/to/mysql.sock"` for a custom socket. Choose a local password, then set the same password in `DB_PASSWORD` in `.env`. Use `exit` to leave the MySQL prompt.
-
-```sql
-CREATE DATABASE bytetech CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER 'bytetech'@'localhost' IDENTIFIED BY 'your_local_password';
-GRANT ALL PRIVILEGES ON bytetech.* TO 'bytetech'@'localhost';
-```
-
-3. Run `./start-db.sh --seed` to apply the migrations and load the sample catalog. After an empty reset, this also restores the Standard and Express delivery options. Use `./start-db.sh` alone to skip seeding.
-
-For a custom socket, set `DB_SOCKET` in `.env`. To start a private MySQL instance, pass the path to its existing `my.cnf` in `BYTETECH_MYSQL_DEFAULTS_FILE`. The start script also recognizes the local ByteTech MySQL configuration in `~/Library/Application Support/ByteTech/` on Mac.
-
-### Daily startup
+### Start the database and app
 
 ```sh
-./start-db.sh
+./start-db.sh --seed
 ./start-app.sh
 ```
 
-The database script applies any pending migrations. The app script starts Express on port 3000 and the storefront on port 5173. Open [ByteTech](http://localhost:5173). Press Ctrl+C to stop the app. MySQL keeps running and keeps its data.
+Open [ByteTech](http://localhost:5173). The API runs on port 3000. Use `--seed` for the demo catalog and the two delivery options. On later starts, run `./start-db.sh` alone to keep your data. Ctrl+C in the app terminal stops the storefront and API.
 
-For local sandbox payments, add your Stripe sandbox key to `.env` and run `./start-stripe.sh` in a second terminal. The key lets Express create Checkout sessions on Stripe. The script runs the Stripe CLI to forward signed payment and expiry events to your local API. Copy the listener’s signing secret into `STRIPE_WEBHOOK_SECRET` and restart the app when it changes. [Stripe setup and demo order](backend/api.md#stripe-sandbox)
+On first run, the database script creates a private `.env` with a generated `DB_PASSWORD`. It reuses an existing MySQL account and database or creates them and applies the migrations. If you already have the app account, put its actual password in `DB_PASSWORD`. If provisioning requires a MySQL administrator password, set `DB_SETUP_USER` and `DB_SETUP_PASSWORD` in `.env` and rerun the script. No manual SQL is needed.
 
-**A12 · Tests.** With a separate MySQL test database configured, run `TEST_DB_DATABASE=bytetech_test npm test` from the root to run the backend and MySQL integration suites together. [Test database setup](backend/api.md#verification)
+The script can start Homebrew MySQL on macOS. For other installations, start MySQL using your system’s service manager. For a private instance, set `DB_SOCKET` and `BYTETECH_MYSQL_DEFAULTS_FILE` in `.env` to the socket and MySQL configuration paths.
+
+### Payments, tests and clearing data
+
+- **Stripe sandbox.** Set `STRIPE_SECRET_KEY` to the actual test API key and run `./start-stripe.sh` in another terminal. Copy the listener’s signing secret into `STRIPE_WEBHOOK_SECRET` and restart the API. Keep both values in the private root `.env`. [Payment setup and demo order](backend/api.md#stripe-sandbox)
+- **A12 tests.** Run `npm test` with MySQL running. It creates a separate test database on first use and runs the API and MySQL tests. [Test configuration](backend/api.md#verification)
+- **Clear local data.** Stop the app and Stripe listener, run `./clear-db.sh` and type the displayed database name. This empties all 15 application tables, including accounts, orders, products and delivery options. It keeps the schema and migration history. Run `./start-db.sh --seed` to reload demo data.
 
 ChatGPT Codex assisted with backend implementation, testing, and documentation. The team also used Claude Code.

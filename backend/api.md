@@ -4,9 +4,11 @@ The Express/MySQL API serves the catalog (A1), product-name search (A2), persist
 
 ## Database setup
 
-To create the MySQL database and user, configure `.env` and start the API, follow the [project README](../README.md#run-locally).
+For automatic MySQL account and database setup, migrations, optional seed data and clearing local data, follow the [project README](../README.md#run-locally).
 
 `.env` is local and ignored by Git. `.env.example` contains public example values, not live credentials. `CORS_ORIGIN` must be the exact frontend origin, normally `http://localhost:5173`, with no trailing slash. `SESSION_TTL_HOURS` defaults to 24 (allowed: 1–168); existing configuration files can omit it. `NODE_ENV=production` enables Secure cookies and requires HTTPS. An optional `DB_SOCKET` can select a local Unix socket instead of TCP.
+
+The backend needs the original MySQL password, Stripe test key and webhook signing secret to use those services. Customer login passwords are hashed with Argon2id and stored in MySQL. The optional MySQL setup credentials can be removed from `.env` once the app and test databases are provisioned.
 
 Migration 001 creates the account, catalog and cart tables. Migration 002 adds orders, payment records and Standard and Express delivery at 12.00 and 20.00 RON. Migration 003 adds one stock reservation per order-item group. Rerunning the catalog seed preserves the quantities of existing products.
 
@@ -121,13 +123,9 @@ Errors use `{ error: "message", fields?: { ... } }`. Handle: 400 invalid input/J
 
 From the root, `npm --prefix backend test` covers catalog pagination, product-name search, account sessions, CSRF, shared-address privacy, cart ownership, stock limits and RON totals.
 
-For real database checks, create a **separate empty database** ending in `_test` (for example `bytetech_test`) and a test user with privileges only on that database. Run this from the repository root:
+Run `npm test` from the repository root with MySQL running. Setup uses the same connection settings as the app and prepares a separate schema named after `DB_DATABASE` with `_test` appended. To override that name, set `TEST_DB_DATABASE` to a distinct database ending in `_test`. To use a dedicated test login, override `DB_USER` and `DB_PASSWORD` when running the tests. The one-time MySQL administrator credentials in `.env` are used only if setup needs them.
 
-```sh
-TEST_DB_DATABASE=bytetech_test DB_USER=your_test_user DB_PASSWORD=your_test_password npm test
-```
-
-Set `DB_HOST`/`DB_PORT` or optional `DB_SOCKET` as needed. This command applies migrations to the test database and removes only its own uniquely named fixtures afterward; the schema remains. It refuses a missing/non-test database name. Its eight account/cart scenarios verify migration reruns, SQL persistence, concurrent shared-address saves, concurrent cart additions, transactions, foreign keys, unique/check constraints and user deletion. Those test products are temporary fixtures. The catalog scenarios run the A1 seed twice in the test database to confirm it creates no duplicates, then read the seeded categories, pages and product details through the API; the seeded catalog stays in the test database.
+The integration suite checks migration reruns, SQL persistence, concurrent writes, foreign keys, unique constraints and the seeded catalog through the API. The test catalog stays in the test schema. Tests remove their temporary customer and order fixtures.
 
 Payment and stock tests cover signed confirmations, session retries, concurrent attempts for the last unit, repeated webhooks, expiration and an administrator cancellation. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
 
