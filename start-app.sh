@@ -2,50 +2,65 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ ! -f .env || ! -d backend/node_modules/mysql2 ]]; then
-  echo "Run ./start-db.sh from the project first." >&2
-  exit 1
+usage() { echo "Usage: ./start-app.sh [--seed] [--stripe]"; }
+seed=false
+with_stripe=false
+for option in "$@"; do
+  case "$option" in
+    --seed) seed=true ;;
+    --stripe) with_stripe=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$seed" == true ]]; then
+  ./start-db.sh --seed
+else
+  ./start-db.sh
 fi
 
-node --env-file=.env --input-type=module <<'JS'
-import { readConfig } from './backend/src/config.js';
-import { createDatabase } from './backend/src/database.js';
-
-let db;
-try {
-  db = createDatabase(readConfig().database);
-  await db.query('SELECT 1 FROM stock_reservations LIMIT 1');
-} catch (error) {
-  console.error(`Database setup check failed (${error.code ?? 'configuration'}). Run ./start-db.sh first.`);
-  process.exitCode = 1;
-} finally {
-  await db?.end();
-}
-JS
-
-if [[ ! -x frontend/node_modules/.bin/vite ]] ||
-    ! cmp -s frontend/package-lock.json frontend/node_modules/.bytetech-lock.json; then
-  npm --prefix frontend ci
-  cp frontend/package-lock.json frontend/node_modules/.bytetech-lock.json
+if [[ "$with_stripe" == true ]]; then
+  signing_secret=$(./start-stripe.sh --print-secret)
+  if [[ ! "$signing_secret" =~ ^whsec_[^[:space:][:cntrl:]]+$ ]]; then
+    echo "Stripe CLI did not return a webhook signing secret. Check your sandbox key." >&2
+    exit 1
+  fi
 fi
 
-api_pid=''
-web_pid=''
+# MySQL is a persistent service. Only stop the processes launched for this app session.
+pids=()
 cleanup() {
-  if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
-  if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; fi
-  if [[ -n "$api_pid" ]]; then wait "$api_pid" 2>/dev/null || true; fi
-  if [[ -n "$web_pid" ]]; then wait "$web_pid" 2>/dev/null || true; fi
+  if (( ${#pids[@]} )); then
+    kill "${pids[@]}" 2>/dev/null || true
+    wait || true
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-(cd backend && exec node --env-file=../.env src/server.js) &
-api_pid=$!
-(cd frontend && exec node node_modules/vite/bin/vite.js) &
-web_pid=$!
-echo "Open http://localhost:5173. Press Ctrl+C to stop the app."
+if [[ "$with_stripe" == true ]]; then
+  STRIPE_WEBHOOK_SECRET="$signing_secret" ./start-backend.sh &
+else
+  ./start-backend.sh &
+fi
+pids+=("$!")
+./start-frontend.sh &
+pids+=("$!")
+if [[ "$with_stripe" == true ]]; then
+  ./start-stripe.sh &
+  pids+=("$!")
+fi
+echo "Starting ByteTech at http://localhost:5173. Press Ctrl+C to stop."
 
-while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null; do sleep 1; done
-if ! kill -0 "$api_pid" 2>/dev/null; then wait "$api_pid"; else wait "$web_pid"; fi
+# macOS ships Bash 3, which lacks wait -n. Propagate the first service exit.
+while true; do
+  for pid in "${pids[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      exit 0
+    fi
+  done
+  sleep 1
+done

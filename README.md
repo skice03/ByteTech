@@ -21,22 +21,32 @@ The team chose not to pursue the optional bonus requirements.
 
 Use Node.js 24+ with npm and MySQL 8.4+ with its client tools. Run the scripts from the `ByteTech` repository root.
 
-### Start the database and app
-
 ```sh
-./start-db.sh --seed
 ./start-app.sh
 ```
 
-Open [ByteTech](http://localhost:5173). The API runs on port 3000. Use `--seed` for the demo catalog and the two delivery options. On later starts, run `./start-db.sh` alone to keep your data. Ctrl+C in the app terminal stops the storefront and API.
+This starts or reuses MySQL, applies migrations and starts the API and storefront. Open [ByteTech](http://localhost:5173). The API runs on port 3000 by default.
+
+- Use `./start-app.sh --seed` to load the demo catalog and two delivery options.
+- Use `./start-app.sh --stripe` for sandbox payments. Install the Stripe CLI and set `STRIPE_SECRET_KEY` in the private root `.env` first. The launcher starts the webhook listener and supplies its signing secret to the API. You can combine both options with `./start-app.sh --seed --stripe`. [Payment setup and demo order](backend/api.md#stripe-sandbox)
+
+Press Ctrl+C once to stop the storefront, API and optional Stripe listener. MySQL stays running.
 
 On first run, the database script creates a private `.env` with a generated `DB_PASSWORD`. It reuses an existing MySQL account and database or creates them and applies the migrations. If you already have the app account, put its actual password in `DB_PASSWORD`. If provisioning requires a MySQL administrator password, set `DB_SETUP_USER` and `DB_SETUP_PASSWORD` in `.env` and rerun the script. No manual SQL is needed.
 
 The script can start Homebrew MySQL on macOS. For other installations, start MySQL using your system’s service manager. For a private instance, set `DB_SOCKET` and `BYTETECH_MYSQL_DEFAULTS_FILE` in `.env` to the socket and MySQL configuration paths.
 
+### Run services separately
+
+Run `./start-db.sh` once to prepare MySQL and the backend dependencies. Add `--seed` for demo data. Then use separate terminals for the services you need.
+
+- `./start-backend.sh` starts only the Express API. Check [database readiness](http://localhost:3000/api/v1/ready).
+- `./start-frontend.sh` starts only the React storefront. It needs the API for data and sign-in.
+- `./start-stripe.sh` forwards sandbox webhooks. For this separate setup, set the listener’s signing secret in `STRIPE_WEBHOOK_SECRET` in the root `.env` and restart the API.
+
 ### Demo accounts
 
-The seed creates products and delivery options but no accounts. Register a customer in the storefront and save an address on **Your account**, or add one during checkout. For the administrator, register a second account and run this from the root:
+The seed creates products and delivery options but no accounts. Register a customer in the storefront and save an address on **Your account**, or add one during checkout. For the administrator, register a second account and run this from the root using that account’s email.
 
 ```sh
 npm --prefix backend run user:role -- admin@example.com
@@ -44,10 +54,9 @@ npm --prefix backend run user:role -- admin@example.com
 
 Log in again and use the **Admin** link in the header. Pass `customer` as a second argument to make the account a customer again.
 
-### Payments, tests and clearing data
+### Tests and clearing data
 
-- **Stripe sandbox.** Set `STRIPE_SECRET_KEY` to the actual test API key and run `./start-stripe.sh` in another terminal. Copy the listener’s signing secret into `STRIPE_WEBHOOK_SECRET` and restart the API. Keep both values in the private root `.env`. [Payment setup and demo order](backend/api.md#stripe-sandbox)
 - **A12 tests.** Run `npm test` with MySQL running. It creates a separate test database on first use and runs the API and MySQL tests. [Test configuration](backend/api.md#verification)
-- **Clear local data.** Stop the app and Stripe listener, run `./clear-db.sh` and type the displayed database name. This empties all 15 application tables, including accounts, orders, products and delivery options. It keeps the schema and migration history. Run `./start-db.sh --seed` to reload demo data. Product photos uploaded in the admin panel stay in `backend/uploads/`; delete that folder to remove them as well.
+- **Clear local data.** Stop the app, run `./clear-db.sh` and type the displayed database name. This empties the 15 application tables and keeps the schema, migration history and uploaded photos. Run `./start-app.sh --seed` to reload demo data.
 
-ChatGPT Codex assisted with backend implementation, testing, and documentation. The team also used Claude Code. Claude (Anthropic) assisted with the A5 checkout, A8 order history, A9 administration and A11 responsive work, including the related API routes, tests and documentation.
+ChatGPT Codex assisted with backend implementation, testing, startup scripts and documentation. Claude Code assisted with A5, A8, A9 and A11, including the related API routes, tests and documentation.

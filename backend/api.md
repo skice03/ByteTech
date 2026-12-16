@@ -147,20 +147,15 @@ Payment and stock tests cover signed confirmations, session retries, concurrent 
 ## Stripe sandbox
 
 1. Select a sandbox in the Stripe Dashboard. Copy its secret key (`sk_test_…`) to `STRIPE_SECRET_KEY` in the repository-root `.env`. Hosted Checkout uses the URL returned by the backend. [Stripe API keys](https://docs.stripe.com/keys)
-2. Install the Stripe CLI, then start the forwarder from the repository root and keep it running. The script uses the sandbox key configured in `.env` and forwards to the configured API port. [Install the CLI](https://docs.stripe.com/stripe-cli/install) · [Local webhook forwarding](https://docs.stripe.com/cli/listen)
+2. Install the Stripe CLI and start ByteTech with webhook forwarding from the repository root. The launcher passes the local listener’s signing secret to the API automatically. Add `--seed` if you need demo products and delivery methods. [Install the CLI](https://docs.stripe.com/stripe-cli/install) · [Local webhook forwarding](https://docs.stripe.com/cli/listen)
 
    ```sh
-   ./start-stripe.sh
+   ./start-app.sh --stripe
    ```
 
-3. Copy the listener’s `whsec_…` value to `STRIPE_WEBHOOK_SECRET` in the same private `.env`. Restart the backend after editing it. On an existing P2 checkout, install the new backend dependency and apply the migration once with `npm --prefix backend ci` and `npm --prefix backend run db:migrate`. Start the API and storefront as described in the README.
-4. Sign in to ByteTech and save a delivery address. For a standalone A6 test, run the command below from the repository root with your **ByteTech customer email**. Each run creates one new unpaid order for one in-stock product and the cheapest active delivery method. Open the printed link as that customer.
+3. Sign in, add a product to your cart and choose **Proceed to checkout**. Save or select an address, choose delivery, review the total and click **Place order**. The payment page displays the new order number.
 
-   ```sh
-   npm --prefix backend run payment:demo-order -- customer@example.com
-   ```
-
-5. Click **Pay with Stripe (test)**. Try the decline card `4000 0000 0000 0002`. The order stays **Unpaid** and Checkout allows another attempt. Then try `4242 4242 4242 4242`, a future expiry and any three-digit CVC. After the CLI reports HTTP 200 for `checkout.session.completed`, the order page should show **paid**. Use **Refresh status** if the redirect arrived first. [Stripe test cards](https://docs.stripe.com/testing)
+4. Click **Pay with Stripe (test)**. Try the decline card `4000 0000 0000 0002`. The order stays **Unpaid** and Checkout allows another attempt. Then try `4242 4242 4242 4242`, a future expiry and any three-digit CVC. After the CLI reports HTTP 200 for `checkout.session.completed`, the order page should show **paid**. Use **Refresh status** if the redirect arrived first. [Stripe test cards](https://docs.stripe.com/testing)
 
 ### Checkout integration
 
@@ -170,7 +165,7 @@ Payment and stock tests cover signed confirmations, session retries, concurrent 
 | GET | `/orders/:id/payment` | Owner. Returns `{ order: { id, orderNumber, status, total } }`. |
 | POST | `/webhooks/stripe` | Stripe signature on the raw request body. Returns 200 after committing a recognized event or ignoring an unrelated one. |
 
-`POST /checkout` (A5) creates the order and its frozen lines in one transaction from the customer's cart, owned address and selected delivery method, then the storefront opens `/orders/<id>/payment`. Starting payment is a second, separate call to the session endpoint. The order total includes delivery. The demo-order script is still available for testing A6 on its own.
+`POST /checkout` (A5) creates the order and its frozen lines in one transaction from the customer's cart, owned address and selected delivery method, then the storefront opens `/orders/<id>/payment`. Starting payment is a second, separate call to the session endpoint. The order total includes delivery. To test A6 separately, sign in, save an address and run `npm --prefix backend run payment:demo-order -- customer@example.com` with that customer’s email. Open the printed link as the same customer.
 
 ByteTech reuses a pending attempt and its Stripe idempotency key. A decline leaves the session available for retry. A signed expiration closes the attempt so the customer can start another. A signed paid completion must match the order, attempt, session, amount and RON currency. Its event receipt, successful payment, stock deduction and order update commit together. The return URL reads the persisted order status. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
@@ -181,8 +176,6 @@ If the API reports that an old attempt needs reconciliation, check the sandbox p
 - Before opening Stripe Checkout, the API locks the order and then the products in ascending ID order. It adds up each product’s requested quantity across all order-item groups and reserves stock in the same transaction as the payment attempt. A shortage returns HTTP 409.
 - A confirmed payment consumes the holds and decreases on-hand stock once. An expired Stripe session releases the holds. If expiry delivery was missed, starting payment again retrieves the previous session from Stripe and releases its holds after Stripe reports it expired. A checkout hold with no pending attempt stops counting at its deadline. A pending attempt keeps its hold until Stripe confirms expiry or payment.
 - `PATCH /api/v1/admin/orders/:id/status` accepts `{"status":"cancelled"}` with an admin session and CSRF token. A paid order with a recorded deduction restores exactly those quantities once. A new order can be cancelled once it has no pending payment. For an open Stripe attempt, expire the Checkout Session in Stripe and let its webhook reach ByteTech before retrying cancellation. The stock cancellation endpoint leaves the Stripe payment record intact. [Expire a Checkout Session](https://docs.stripe.com/api/checkout/sessions/expire)
-
-For A5, create the New order and freeze its purchased groups and products in one transaction at `READ COMMITTED`. Call `reserveOrderStock(tx, orderId)` after saving those lines when reserving during checkout. If checkout locks cart rows, take the product locks first as the cart API does. The payment endpoint checks and refreshes any existing hold before opening Stripe. A9 can reuse the cancellation handler when adding the other status transitions. When A9 edits on-hand stock, use the product lock and preserve enough units to cover existing holds.
 
 ## Frontend handoff
 
@@ -201,7 +194,7 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 
 - The storefront flow is cart → address → delivery → review. `POST /checkout` accepts only IDs and a `checkoutKey` (a UUID the page generates once). The server reads the cart, the customer's own address link and an active delivery method, calculates product and delivery totals with decimal arithmetic, and saves the New order with one order-item group per cart line.
 - In the same `READ COMMITTED` transaction it locks the products in ascending ID order, then the cart rows (the cart API's order), checks availability, calls `reserveOrderStock(tx, orderId)` and empties the cart. Any failure rolls everything back, so the cart is unchanged.
-- The order number is derived from the customer and `checkoutKey`, and it is unique. Double clicks, retries after a lost response and a second tab therefore return the same order (HTTP 200, `created: false`) instead of creating another.
+- The order number is derived from the customer and `checkoutKey`, and it is unique. Retries with the same key return the existing order (HTTP 200, `created: false`). Each newly opened checkout page generates its own key.
 - Errors: 401 guest, 403 missing CSRF, 400 invalid fields or a client-supplied total, 404 another customer's or unknown address, 409 empty cart, inactive delivery method, unavailable product or quantity above available stock.
 - Reservations last 24 hours without a pending payment, as described under stock management.
 
