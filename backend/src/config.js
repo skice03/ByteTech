@@ -29,6 +29,7 @@ export function readConfig(env = process.env) {
   }
   return {
     port: port(env.PORT, 3000, 'PORT'),
+    ...(env.UPLOAD_DIR ? { uploadDir: env.UPLOAD_DIR } : {}),
     corsOrigin,
     sessionOptions: { sessionTtlHours, secureCookies: env.NODE_ENV === 'production' },
     database: {

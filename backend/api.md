@@ -1,6 +1,6 @@
 # ByteTech API reference
 
-The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3), accounts with saved delivery addresses (A4), Stripe sandbox payments (A6) and stock management (A7). A10 protects the existing API and administration entry points. All amounts are in RON.
+The Express/MySQL API serves the catalog (A1), product-name search (A2), persistent carts (A3), accounts with saved delivery addresses (A4), checkout (A5), Stripe sandbox payments (A6), stock management (A7), order history (A8) and administration (A9). A10 protects every API and administration route. All amounts are in RON.
 
 ## Database setup
 
@@ -40,11 +40,24 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET | `/products/search?q=&page=` | Public | A case-insensitive substring of the product name (1–200 characters). Uses the same pagination and visibility as the catalog. No matches gives 200 and an empty list. |
 | GET | `/products/:productId` | Public | `{ product }` with description and all images; 404 if missing or inactive. |
 | GET | `/cart` | Signed in | `{ cart }`. |
+| GET | `/shipping-methods` | Public | `{ shippingMethods: [{ id, name, cost, currency }] }`, active methods, cheapest first. |
+| POST | `/checkout` | Signed in + CSRF | `{ addressId, shippingMethodId, checkoutKey }` → 201 `{ order, created: true }`, or 200 with the existing order for a repeated key. |
+| GET | `/orders` | Signed in | `{ orders: [...] }`, the current customer's orders, newest first. |
+| GET | `/orders/:id` | Owner | `{ order }` with items, delivery and totals from the order snapshot. 404 for another customer's order. |
 | POST | `/cart/items` | Signed in + CSRF | `{ productId, quantity }` adds/increments → 201 `{ cart }`. |
 | PATCH | `/cart/items/:productId` | Signed in + CSRF | `{ quantity }` sets the absolute quantity → `{ cart }`. |
 | DELETE | `/cart/items/:productId` | Signed in + CSRF | No body needed; removes the line → `{ cart }`. Repeating is safe. |
 | GET | `/admin/session` | Admin | Returns `{ user }` for a current administrator session. |
-| PATCH | `/admin/orders/:id/status` | Admin + CSRF | `{ status: "cancelled" }` → `{ order: { id, status } }`. |
+| GET | `/admin/orders?status=&page=` | Admin | `{ orders, pagination }`, 25 per page, optional status filter. |
+| GET | `/admin/orders/:id` | Admin | `{ order }` with customer, payments, stock state and `allowedTransitions`. |
+| PATCH | `/admin/orders/:id/status` | Admin + CSRF | `{ status: "shipped" \| "delivered" \| "cancelled" }` → `{ order: { id, status } }`. |
+| GET, POST | `/admin/categories` | Admin (+ CSRF) | List all categories with product counts; create `{ name, isActive? }`. |
+| PATCH | `/admin/categories/:id` | Admin + CSRF | `{ name?, isActive? }`. |
+| GET, POST | `/admin/products?q=&categoryId=&page=` | Admin (+ CSRF) | List all products, including hidden ones, with on-hand, reserved and available stock; create a product. |
+| GET, PATCH | `/admin/products/:id` | Admin (+ CSRF) | Read or change `{ categoryId, name, description, price, stockQuantity, isActive }`. |
+| POST | `/admin/products/:id/images` | Admin + CSRF | `multipart/form-data` with `image` (PNG, JPEG or WebP, ≤ 2 MB) and optional `altText` → 201 `{ product }`. |
+| POST | `/admin/products/:id/images/:imageId/primary` | Admin + CSRF | Send `{}`; makes the image the product's main image. |
+| DELETE | `/admin/products/:id/images/:imageId` | Admin + CSRF | Removes the image (and the uploaded file). |
 
 Registration trims names, lowercases/trims email and always creates a customer. Passwords are 15–128 characters, are not trimmed, and are stored only as Argon2id hashes. Registration does not log in automatically. Login and registration each allow 20 attempts per IP per 15 minutes, using process-local rate-limit counters.
 
@@ -121,11 +134,13 @@ Errors use `{ error: "message", fields?: { ... } }`. Handle: 400 invalid input/J
 
 ## Verification
 
-From the root, `npm --prefix backend test` covers catalog pagination, product-name search, account sessions, CSRF, shared-address privacy, cart ownership, stock limits and RON totals.
+From the root, `npm --prefix backend test` covers catalog pagination, product-name search, account sessions, CSRF, shared-address privacy, cart ownership, stock limits, RON totals, checkout and admin input validation, status transitions and image type detection.
 
 Run `npm test` from the repository root with MySQL running. Setup uses the same connection settings as the app and prepares a separate schema named after `DB_DATABASE` with `_test` appended. To override that name, set `TEST_DB_DATABASE` to a distinct database ending in `_test`. To use a dedicated test login, override `DB_USER` and `DB_PASSWORD` when running the tests. The one-time MySQL administrator credentials in `.env` are used only if setup needs them.
 
 The integration suite checks migration reruns, SQL persistence, concurrent writes, foreign keys, unique constraints and the seeded catalog through the API. The test catalog stays in the test schema. Tests remove their temporary customer and order fixtures.
+
+`test/integration/checkout.test.js` covers checkout failures that keep the cart, concurrent duplicate submissions creating one order, two customers competing for the last unit, delivery choice changing the total, owner-only history that survives catalog edits, admin access (401/403), stock edits below active holds, status transitions and image uploads.
 
 Payment and stock tests cover signed confirmations, session retries, concurrent attempts for the last unit, repeated webhooks, expiration and an administrator cancellation. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
 
@@ -155,7 +170,7 @@ Payment and stock tests cover signed confirmations, session retries, concurrent 
 | GET | `/orders/:id/payment` | Owner. Returns `{ order: { id, orderNumber, status, total } }`. |
 | POST | `/webhooks/stripe` | Stripe signature on the raw request body. Returns 200 after committing a recognized event or ignoring an unrelated one. |
 
-A5 should create the order and its frozen lines in one transaction using the customer's cart, owned address and selected delivery method. Once committed, send the customer to `/orders/<id>/payment` or call the session endpoint and redirect to its URL. The order total includes delivery. The demo-order script is a local substitute for that first step.
+`POST /checkout` (A5) creates the order and its frozen lines in one transaction from the customer's cart, owned address and selected delivery method, then the storefront opens `/orders/<id>/payment`. Starting payment is a second, separate call to the session endpoint. The order total includes delivery. The demo-order script is still available for testing A6 on its own.
 
 ByteTech reuses a pending attempt and its Stripe idempotency key. A decline leaves the session available for retry. A signed expiration closes the attempt so the customer can start another. A signed paid completion must match the order, attempt, session, amount and RON currency. Its event receipt, successful payment, stock deduction and order update commit together. The return URL reads the persisted order status. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
 
@@ -180,12 +195,25 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 - Link to `/admin` with a browser navigation so the storefront server checks access before serving the page. Put admin screens under that prefix. An admin layout should also check `GET /api/v1/admin/session` before rendering nested routes reached through client-side navigation. The API returns `401` for a missing or expired session and `403` for a signed-in customer.
 - The Vite development and preview servers use the same `VITE_API_URL` as the storefront to verify direct requests to `/admin` and nested pages. If the API is unavailable, the page server returns `503`. Keep the API and storefront on the same host for local sessions. A deployed frontend must check this permission before serving `/admin` routes.
 - Add admin handlers to `backend/src/admin/routes.js` or to routers mounted there. The entire namespace requires an administrator, and all writes require CSRF. Apply `security.requireJsonWrite` to JSON-writing admin routes. An image-upload route can accept `multipart/form-data` under the same authorization and CSRF middleware, with its own file type and size validation. Use browser `FormData` and let the browser set the content type for that upload.
-- For a local admin test, register a test account and assign it the `admin` role from your local MySQL administrator session. Public registration always creates a customer.
+- For a local admin test, register an account and run `npm --prefix backend run user:role -- you@example.com`. Public registration always creates a customer.
 
-### Routes still needed
+### Checkout (A5)
 
-| Requirement | Routes planned at P2 | Frontend integration |
-| --- | --- | --- |
-| A5 checkout | `GET /shipping-methods`, `POST /checkout` | Collect the customer’s saved address and delivery choice. After the server creates the order, continue to the existing order payment screen. |
-| A8 order history | `GET /orders`, `GET /orders/:id` | Show the logged-in customer's orders, purchased products, dates, totals and statuses. |
-| A9 administration | `/admin/products`, `/admin/categories`, `/admin/products/:id/images`, `/admin/orders`, `/admin/orders/:id` | Product and category management, images, and filtered order reads use the guarded admin router. The existing status endpoint supports cancellation. Shipping and delivery transitions remain to be added. |
+- The storefront flow is cart → address → delivery → review. `POST /checkout` accepts only IDs and a `checkoutKey` (a UUID the page generates once). The server reads the cart, the customer's own address link and an active delivery method, calculates product and delivery totals with decimal arithmetic, and saves the New order with one order-item group per cart line.
+- In the same `READ COMMITTED` transaction it locks the products in ascending ID order, then the cart rows (the cart API's order), checks availability, calls `reserveOrderStock(tx, orderId)` and empties the cart. Any failure rolls everything back, so the cart is unchanged.
+- The order number is derived from the customer and `checkoutKey`, and it is unique. Double clicks, retries after a lost response and a second tab therefore return the same order (HTTP 200, `created: false`) instead of creating another.
+- Errors: 401 guest, 403 missing CSRF, 400 invalid fields or a client-supplied total, 404 another customer's or unknown address, 409 empty cart, inactive delivery method, unavailable product or quantity above available stock.
+- Reservations last 24 hours without a pending payment, as described under stock management.
+
+### Order history (A8)
+
+`GET /orders` and `GET /orders/:id` read product names, unit prices, quantities, delivery method and address from the order's own snapshot columns, so later catalog edits never change a past order. Another customer's order returns 404, the same as a missing one. The React pages are `/orders` and `/orders/:id`. The payment page also shows the order's details and re-reads the saved status every 2 seconds (up to 10 times) after returning from Stripe.
+
+### Administration (A9)
+
+- All admin handlers are mounted under the guarded router in `backend/src/admin/routes.js`. Guests get 401, customers 403, and every write needs CSRF. JSON routes use `requireJsonWrite`. The image upload uses `multipart/form-data`.
+- Status changes follow Paid → Shipped → Delivered. A repeated identical change succeeds without changing anything. `paid` is refused with 400, because only the verified Stripe webhook marks an order Paid. Cancellation reuses the existing transaction: a New order without an open Checkout session releases its holds, and a Paid order restores its deducted stock once. Shipped and delivered orders cannot be cancelled.
+- A stock edit takes the product lock and is refused with 409 if the new on-hand quantity is below the units held by active reservations. Products and categories are hidden with `isActive: false` rather than deleted, which preserves order snapshots.
+- Uploaded images are checked by their file signature (PNG, JPEG, WebP; SVG is refused), limited to 2 MB and 8 per product, stored as random file names in `backend/uploads/products/` (ignored by Git; override with `UPLOAD_DIR`) and served by the API at `/uploads/products/…`. The Vite development and preview servers proxy `/uploads` to the API, so image URLs stay relative.
+- Admin pages: `/admin` (orders, filter by status), `/admin/orders/:id`, `/admin/products`, `/admin/products/new`, `/admin/products/:id` (details, stock, visibility, images) and `/admin/categories`. The header shows **Admin** only to administrators and links to it with a full page load, so the storefront server checks access first. The admin layout re-checks `/admin/session` on client-side navigation.
+- To make a local account an administrator, register it in the storefront and run `npm --prefix backend run user:role -- you@example.com` from the root. Pass `customer` as a second argument to undo it.

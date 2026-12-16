@@ -12,8 +12,13 @@ import { HttpError } from './errors.js';
 import { paymentStore } from './payments/store.js';
 import { paymentRoutes, stripeWebhook } from './payments/routes.js';
 import { createAdminRoutes } from './admin/routes.js';
+import { createCheckoutStore } from './checkout/store.js';
+import { createCheckoutRoutes } from './checkout/routes.js';
+import { createOrderHistoryRoutes, createOrderHistoryStore } from './orders/history.js';
+import { defaultUploadDir, serveUploads } from './uploads.js';
 
-export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOptions = {}, stores = {}, gateway = null, attemptLimit = 20, logger = console }) {
+export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOptions = {}, stores = {}, gateway = null, attemptLimit = 20, logger = console,
+  uploadDir = defaultUploadDir }) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
@@ -23,6 +28,8 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   app.post('/api/v1/webhooks/stripe', ...stripeWebhook(gateway, payments));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
+
+  app.use('/uploads', serveUploads(uploadDir));
 
   app.get('/api/v1', (req, res) => {
     res.json({ name: 'ByteTech API', version: 'v1' });
@@ -43,12 +50,14 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   const security = createSessionSecurity({ store: accounts, origin: corsOrigin, ...sessionOptions });
   const api = express.Router();
   api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, security.trustedOrigin, security.attachSession);
-  api.use('/admin', createAdminRoutes(db, security));
+  api.use('/admin', createAdminRoutes(db, security, { uploadDir, stores: stores.admin }));
   api.use(security.requireJsonWrite);
   api.use(createAccountRoutes({ store: accounts, security, attemptLimit }));
   api.use(createCatalogRoutes({ store: stores.catalog ?? createCatalogStore(db) }));
   api.use(paymentRoutes({ gateway, store: payments, security, origin: corsOrigin }));
   api.use('/cart', createCartRoutes({ store: stores.cart ?? createCartStore(db), security }));
+  api.use(createCheckoutRoutes({ store: stores.checkout ?? createCheckoutStore(db), security }));
+  api.use(createOrderHistoryRoutes({ store: stores.orders ?? createOrderHistoryStore(db), security }));
   app.use('/api/v1', api);
   app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));
   app.use((error, req, res, next) => {

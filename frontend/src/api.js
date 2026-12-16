@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 // Override with VITE_API_URL in frontend/.env.local if the API runs elsewhere.
 export const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api/v1';
@@ -43,8 +43,30 @@ export async function apiWrite(method, path, data, expectedUserId = null) {
   });
 }
 
+// Multipart upload (admin product images). The browser sets the multipart boundary itself.
+export async function apiUpload(path, formData, expectedUserId) {
+  const { csrfToken, userId } = await apiRequest('/auth/csrf');
+  if (userId !== expectedUserId) {
+    window.dispatchEvent(new Event('bytetech-session-changed'));
+    throw new ApiError(409, 'Your sign-in changed. Review the page before trying again.');
+  }
+  return apiRequest(path, { method: 'POST', headers: { 'X-CSRF-Token': csrfToken }, body: formData });
+}
+
+// One key per checkout attempt lets the server recognise a repeated submission.
+// crypto.randomUUID needs a secure context, so fall back to getRandomValues (e.g. a phone on the LAN over http).
+export function newCheckoutKey() {
+  if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function useApi(path) {
   const [state, setState] = useState(null);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!path) return undefined;
     const controller = new AbortController();
@@ -52,14 +74,26 @@ export function useApi(path) {
       .then(data => { if (!controller.signal.aborted) setState({ path, data, error: null }); })
       .catch(error => { if (!controller.signal.aborted) setState({ path, data: null, error }); });
     return () => controller.abort();
-  }, [path]);
+  }, [path, version]);
   const current = state?.path === path ? state : null;
+  const reload = useCallback(() => setVersion(value => value + 1), []);
   return {
     data: current?.data, error: current?.error, loading: Boolean(path && !current),
-    replaceData: data => setState({ path, data, error: null })
+    replaceData: data => setState({ path, data, error: null }),
+    // Fetch again while keeping the current data on screen.
+    reload
   };
 }
 
 const priceFormat = new Intl.NumberFormat('ro-RO', { style: 'currency', currency: 'RON' });
 // The API sends exact two-decimal strings; Number() is only used for display formatting.
 export const formatPrice = price => priceFormat.format(Number(price));
+
+// Adds two-decimal RON strings exactly, in whole bani, for display before the server confirms the total.
+export function addPrices(...prices) {
+  const bani = prices.reduce((sum, price) => sum + Math.round(Number(price) * 100), 0);
+  return (bani / 100).toFixed(2);
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const formatDate = value => dateFormat.format(new Date(value));

@@ -8,6 +8,15 @@ import LoginPage from './pages/LoginPage.jsx';
 import CatalogPage from './pages/CatalogPage.jsx';
 import ProductPage from './pages/ProductPage.jsx';
 import PaymentPage from './pages/PaymentPage.jsx';
+import CheckoutPage from './pages/CheckoutPage.jsx';
+import OrdersPage from './pages/OrdersPage.jsx';
+import OrderPage from './pages/OrderPage.jsx';
+import AdminLayout from './admin/AdminLayout.jsx';
+import AdminOrdersPage from './admin/AdminOrdersPage.jsx';
+import AdminOrderPage from './admin/AdminOrderPage.jsx';
+import AdminProductsPage from './admin/AdminProductsPage.jsx';
+import AdminProductPage from './admin/AdminProductPage.jsx';
+import AdminCategoriesPage from './admin/AdminCategoriesPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
 function CategoryNav() {
@@ -91,7 +100,10 @@ export default function App() {
           <nav className="account-nav" aria-label="Shopping and account">
             <Link to="/cart">Cart</Link>
             {user ? <>
+              <Link to="/orders">Orders</Link>
               <Link to="/account">Your account</Link>
+              {/* A full page load lets the storefront server check admin access before serving /admin. */}
+              {user.role === 'admin' && <a href="/admin">Admin</a>}
               <button type="button" disabled={loggingOut} onClick={logout}>Log out</button>
             </> : <Link to="/login">Log in</Link>}
           </nav>
@@ -110,7 +122,19 @@ export default function App() {
           <Route path="/cart" element={<SignedIn user={user}><CartPage key={user?.id} userId={user?.id} /></SignedIn>} />
           <Route path="/categories/:categoryId" element={<CatalogPage />} />
           <Route path="/products/:productId" element={<ProductPage user={user} />} />
+          <Route path="/checkout" element={<SignedIn user={user}><CheckoutPage key={user?.id} userId={user?.id} /></SignedIn>} />
+          <Route path="/orders" element={<SignedIn user={user}><OrdersPage key={user?.id} /></SignedIn>} />
+          <Route path="/orders/:orderId" element={<SignedIn user={user}><OrderPage key={user?.id} /></SignedIn>} />
           <Route path="/orders/:orderId/payment" element={<SignedIn user={user}><PaymentPage key={user?.id} userId={user?.id} /></SignedIn>} />
+          <Route path="/admin" element={<AdminLayout user={user} />}>
+            <Route index element={<AdminOrdersPage />} />
+            <Route path="orders/:orderId" element={<AdminOrderPage userId={user?.id} />} />
+            <Route path="products" element={<AdminProductsPage />} />
+            <Route path="products/new" element={<AdminProductPage userId={user?.id} />} />
+            <Route path="products/:productId" element={<AdminProductPage userId={user?.id} />} />
+            <Route path="categories" element={<AdminCategoriesPage userId={user?.id} />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

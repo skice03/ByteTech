@@ -1,16 +1,21 @@
 import { HttpError } from '../errors.js';
 
-function sellableStock(excludeOrder = '') {
-  const reservedQuantity = `SELECT COALESCE(SUM(line.quantity), 0)
+function activeHolds(excludeOrder = '') {
+  return `SELECT COALESCE(SUM(line.quantity), 0)
     FROM order_item_products line JOIN stock_reservations hold USING (order_item_id)
     JOIN order_items item USING (order_item_id)
     WHERE line.product_id = p.id AND hold.status = 'reserved' ${excludeOrder}
     AND (hold.expires_at > UTC_TIMESTAMP() OR EXISTS (
       SELECT 1 FROM payments payment WHERE payment.order_id = item.order_id AND payment.status = 'pending'
     ))`;
-  return `CAST(GREATEST(0, CAST(p.stock_quantity AS SIGNED) - (${reservedQuantity})) AS UNSIGNED)`;
 }
 
+function sellableStock(excludeOrder = '') {
+  return `CAST(GREATEST(0, CAST(p.stock_quantity AS SIGNED) - (${activeHolds(excludeOrder)})) AS UNSIGNED)`;
+}
+
+// Units held by active reservations for product alias p. A9 stock edits must keep at least this many on hand.
+export const reservedStock = `CAST((${activeHolds()}) AS UNSIGNED)`;
 export const availableStock = sellableStock();
 const stockForOrder = sellableStock('AND item.order_id <> ?');
 

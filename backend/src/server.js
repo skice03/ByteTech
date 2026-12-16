@@ -6,7 +6,7 @@ import { sandboxStripe } from './payments/stripe.js';
 const config = readConfig();
 const db = createDatabase(config.database);
 const gateway = sandboxStripe(process.env.STRIPE_SECRET_KEY, process.env.STRIPE_WEBHOOK_SECRET);
-const server = createApp({ db, gateway, corsOrigin: config.corsOrigin, sessionOptions: config.sessionOptions }).listen(config.port, () => {
+const server = createApp({ db, gateway, corsOrigin: config.corsOrigin, sessionOptions: config.sessionOptions, uploadDir: config.uploadDir }).listen(config.port, () => {
   console.info(`ByteTech API listening on http://localhost:${config.port}/api/v1`);
 });
 

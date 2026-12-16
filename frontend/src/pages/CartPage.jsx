@@ -48,6 +48,11 @@ export default function CartPage({ userId }) {
           <strong className="line-total">{formatPrice(item.lineTotal)}</strong>
         </li>)}</ul>
         <p className="cart-total" aria-live="polite">Total <strong>{formatPrice(cart.total)}</strong></p>
+        <div className="cart-actions">
+          {cart.items.every(item => item.isAvailable)
+            ? <Link className="primary button-link" to="/checkout">Proceed to checkout</Link>
+            : <p className="error">Update or remove unavailable items to continue to checkout.</p>}
+        </div>
       </>}
     </section>
   );

@@ -4,6 +4,9 @@
 !.env.example
 node_modules/
 coverage/
+
+# Product photos uploaded through the admin panel (A9).
+backend/uploads/
 *.log
 
 # Track only the final presentation diagrams in docs.

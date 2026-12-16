@@ -30,12 +30,18 @@ if [[ -n "$db_socket" ]]; then
 fi
 
 mysql_running() {
-  mysqladmin --no-defaults --no-login-paths "${connection[@]}" --connect-timeout=2 ping >/dev/null 2>&1
+  mysqladmin "${mysqladmin_options[@]}" "${connection[@]}" --connect-timeout=2 ping >/dev/null 2>&1
 }
 
 if ! command -v mysqladmin >/dev/null; then
   echo "Install the MySQL client tools and put mysqladmin on your PATH." >&2
   exit 1
+fi
+
+# MySQL 8.4 client tools accept --no-login-paths; 8.0 tools reject it as an unknown option.
+mysqladmin_options=(--no-defaults)
+if mysqladmin --no-defaults --help 2>/dev/null | grep -q -- '--no-login-paths'; then
+  mysqladmin_options+=(--no-login-paths)
 fi
 
 if ! mysql_running; then

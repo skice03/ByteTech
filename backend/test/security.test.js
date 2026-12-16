@@ -5,6 +5,8 @@ import { client, memoryStores } from './helpers.js';
 
 test('the admin namespace requires a current administrator session', async () => {
   const stores = memoryStores();
+  const listed = { products: [], pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 } };
+  stores.admin = { catalog: { listProducts: async () => listed } };
   const app = createApp({ stores });
   const account = client(app);
   const session = '/admin/session';
@@ -25,7 +27,9 @@ test('the admin namespace requires a current administrator session', async () =>
   assert.equal(permitted.headers['cache-control'], 'no-store');
   assert.equal(permitted.headers['x-content-type-options'], 'nosniff');
   assert.deepEqual(permitted.body, { user: { id: user.id, email, firstName: 'Test', lastName: 'Customer', role: 'admin' } });
-  assert.equal((await account.request('GET', '/admin/products')).status, 404);
+  const products = await account.request('GET', '/admin/products');
+  assert.equal(products.status, 200);
+  assert.deepEqual(products.body, listed);
 
   user.role = 'customer';
   assert.equal((await account.request('GET', session)).status, 403);
@@ -49,7 +53,10 @@ test('admin writes require the configured origin and CSRF before validating the 
   assert.match(missingCsrf.body.error, /CSRF/);
   const invalidStatus = await admin.mutate('PATCH', path, invalidBody);
   assert.equal(invalidStatus.status, 400);
-  assert.match(invalidStatus.body.error, /cancelled/);
+  assert.match(invalidStatus.body.error, /Stripe/);
+  const unknownStatus = await admin.mutate('PATCH', path, { status: 'returned' });
+  assert.equal(unknownStatus.status, 400);
+  assert.match(unknownStatus.body.error, /shipped, delivered or cancelled/);
   const extraField = await admin.mutate('PATCH', path, { status: 'cancelled', role: 'admin' });
   assert.equal(extraField.status, 400);
   assert.equal((await admin.mutate('PATCH', '/admin/orders/0/status', { status: 'cancelled' })).status, 400);
