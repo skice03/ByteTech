@@ -52,7 +52,7 @@ export default function CheckoutPage({ userId }) {
     setProblem('');
     try {
       const { order } = await apiWrite('POST', '/checkout',
-        { addressId: address.id, shippingMethodId: method.id, checkoutKey }, userId);
+        { addressId: address.id, shippingMethodId: method.id, checkoutKey, cartVersion: cart.data.cartVersion }, userId);
       navigate(`/orders/${order.id}/payment`, { replace: true });
     } catch (failure) {
       setProblem(failure.message);

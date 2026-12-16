@@ -6,7 +6,7 @@ ByteTech is a computer hardware and software store built with React, Express and
 - **A2 · Search.** Search by product name and see when nothing matches.
 - **A3 · Cart.** Add, update and remove items. The server checks stock and calculates the total. The cart persists after logout.
 - **A4 · Accounts.** Register, log in, log out and save delivery addresses.
-- **A5 · Checkout.** Go from cart to address, delivery method (Standard 12 RON or Express 20 RON) and review. The server calculates the total, saves the order, reserves its stock and empties the cart in one transaction. A repeated submission returns the same order. [Checkout details](backend/api.md#checkout-a5)
+- **A5 · Checkout.** Choose an address and delivery method (Standard 12 RON or Express 20 RON), then review the order. The server checks the reviewed cart and total, reserves stock and removes only ordered items. Retrying with the same key returns the saved order. [Checkout details](backend/api.md#checkout-a5)
 - **A6 · Sandbox payments.** Pay an existing order in RON using Stripe Checkout. A signed webhook confirms payment. [Stripe setup and test order](backend/api.md#stripe-sandbox)
 - **A7 · Stock.** Checkout reserves stock, confirmation deducts it, and cancellation restores a paid order’s stock. [Stock and checkout integration](backend/api.md#stock-management)
 - **A8 · Order history.** Customers see their own orders with date, products, quantities, total and status, as they were when ordered. [Order history](backend/api.md#order-history-a8)
@@ -59,4 +59,4 @@ Log in again and use the **Admin** link in the header. Pass `customer` as a seco
 - **A12 tests.** Run `npm test` with MySQL running. It creates a separate test database on first use and runs the API and MySQL tests. [Test configuration](backend/api.md#verification)
 - **Clear local data.** Stop the app, run `./clear-db.sh` and type the displayed database name. This empties the 15 application tables and keeps the schema, migration history and uploaded photos. Run `./start-app.sh --seed` to reload demo data.
 
-ChatGPT Codex assisted with backend implementation, testing, startup scripts and documentation. Claude Code assisted with A5, A8, A9 and A11, including the related API routes, tests and documentation.
+We used ChatGPT Codex and Claude Code for development, testing and documentation.

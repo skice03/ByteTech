@@ -60,7 +60,7 @@ export default function AdminProductsPage() {
               <td data-label="Stock"><div>{product.stockQuantity} on hand
                 {product.reservedQuantity > 0 && <><br /><span className="muted small">{product.reservedQuantity} reserved · {product.availableQuantity} available</span></>}
               </div></td>
-              <td data-label="Status"><div>{product.isActive ? 'Visible' : <span className="muted">Hidden</span>}</div></td>
+              <td data-label="Status"><div>{product.isActive && product.category.isActive ? 'Visible' : <span className="muted">Hidden</span>}</div></td>
             </tr>)}
           </tbody>
         </table>

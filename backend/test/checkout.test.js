@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createApp } from '../src/app.js';
 import { checkoutRequest } from '../src/checkout/routes.js';
 import { orderNumberFor } from '../src/checkout/store.js';
+import { assertPayableTotal } from '../src/money.js';
 import { productInput, categoryInput, orderListQuery } from '../src/admin/validation.js';
 import { allowedTransitions } from '../src/orders/store.js';
 import { detectImageType } from '../src/uploads.js';
@@ -23,6 +24,22 @@ test('a checkout key maps to one stable order number per customer', () => {
   assert.equal(orderNumberFor(1, key), orderNumberFor(1, key.toUpperCase()));
   assert.notEqual(orderNumberFor(1, key), orderNumberFor(2, key));
   assert.match(orderNumberFor(1, key), /^BT-[0-9A-F]{16}$/);
+});
+
+test('checkout accepts a server cart version and rejects malformed versions', () => {
+  const request = { addressId: 1, shippingMethodId: 1, checkoutKey: key };
+  const version = 'a'.repeat(64);
+  assert.equal(checkoutRequest({ ...request, cartVersion: version }).cartVersion, version);
+  for (const cartVersion of [null, 1, [version], '', version.slice(1), 'x'.repeat(64)]) {
+    assert.throws(() => checkoutRequest({ ...request, cartVersion }), { status: 400 });
+  }
+});
+
+test('payable RON totals must fit the payment range in whole bani', () => {
+  for (const value of ['0.01', '12.99', '999999.99']) assert.doesNotThrow(() => assertPayableTotal(value));
+  for (const value of ['0.00', '-0.01', '1.001', '1000000.00', '999999999999.99']) {
+    assert.throws(() => assertPayableTotal(value), { status: 409 });
+  }
 });
 
 test('guests cannot check out or read order history; shipping methods are public', async () => {

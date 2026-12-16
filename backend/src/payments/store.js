@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withTransaction } from '../database.js';
 import { HttpError } from '../errors.js';
+import { assertPayableTotal } from '../money.js';
 import { deductOrderStock, releaseOrderStock, reserveOrderStock } from '../stock/store.js';
 import { minorUnits } from './stripe.js';
 
@@ -34,8 +35,7 @@ export function paymentStore(db) {
       return withTransaction(db, async tx => {
         const order = await ownedOrder(tx, userId, orderId, true);
         if (order.status !== 'new') throw new HttpError(409, 'This order is no longer payable.');
-        const units = minorUnits(order.total);
-        if (units < 1 || units > 99999999) throw new HttpError(409, 'Order total outside the supported payment range.');
+        assertPayableTotal(order.total);
         let [[attempt]] = await tx.execute(`SELECT id, amount, idempotency_key AS idempotencyKey,
           stripe_checkout_session_id AS sessionId, created_at AS createdAt
           FROM payments WHERE order_id = ? AND status = 'pending' FOR UPDATE`, [orderId]);

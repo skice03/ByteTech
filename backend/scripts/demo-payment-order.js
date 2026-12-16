@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import Decimal from 'decimal.js';
+import { assertPayableTotal, Money } from '../src/money.js';
 import { readConfig } from '../src/config.js';
 import { createDatabase, withTransaction } from '../src/database.js';
 import { availableStock } from '../src/stock/store.js';
 
-// Local A6 demonstration while A5's checkout screen is being developed.
+// Create a standalone order for local payment testing.
 export function createDemoOrder(db, email) {
   return withTransaction(db, async tx => {
     const [[contact]] = await tx.execute(`SELECT u.id, l.recipient_name, l.phone, a.address_line, a.city, a.region, a.postal_code
@@ -16,7 +16,8 @@ export function createDemoOrder(db, email) {
       WHERE p.is_active AND c.is_active AND (${availableStock}) > 0 AND p.price > 0 ORDER BY p.id LIMIT 1`);
     const [[shipping]] = await tx.query('SELECT id, name, cost FROM shipping_methods WHERE is_active ORDER BY cost, id LIMIT 1');
     if (!product || !shipping) throw new Error('Apply migrations and seed the catalog before creating a demo order.');
-    const total = new Decimal(product.price).plus(shipping.cost).toFixed(2);
+    const total = new Money(product.price).plus(shipping.cost).toFixed(2);
+    assertPayableTotal(total);
     const [order] = await tx.execute(`INSERT INTO orders (order_number, user_id, shipping_method_id, shipping_method_name,
       subtotal, shipping_cost, total, recipient_name, phone, address_line, city, region, postal_code)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [

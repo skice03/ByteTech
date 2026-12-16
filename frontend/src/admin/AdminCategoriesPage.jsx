@@ -16,6 +16,7 @@ export default function AdminCategoriesPage({ userId }) {
       const { category } = await apiWrite(method, path, body, userId);
       const others = data.categories.filter(item => item.id !== category.id);
       replaceData({ categories: [...others, category].sort((a, b) => a.name.localeCompare(b.name)) });
+      window.dispatchEvent(new Event('bytetech-categories-changed'));
       return true;
     } catch (failure) {
       setProblem(failure.message);
@@ -32,6 +33,11 @@ export default function AdminCategoriesPage({ userId }) {
   async function rename(event, category) {
     event.preventDefault();
     if (await send('PATCH', `/admin/categories/${category.id}`, { name: event.currentTarget.elements.name.value })) setEditing(null);
+  }
+  function toggleVisibility(category) {
+    const path = `/admin/categories/${category.id}`;
+    if (category.isActive) return send('DELETE', path);
+    return send('PATCH', path, { isActive: true });
   }
 
   return (
@@ -56,8 +62,7 @@ export default function AdminCategoriesPage({ userId }) {
               </div>
               <div className="row-actions">
                 <button type="button" disabled={busy} onClick={() => setEditing(category.id)}>Rename</button>
-                <button type="button" disabled={busy}
-                  onClick={() => send('PATCH', `/admin/categories/${category.id}`, { isActive: !category.isActive })}>
+                <button type="button" disabled={busy} onClick={() => toggleVisibility(category)}>
                   {category.isActive ? 'Hide' : 'Show'}</button>
               </div>
             </div>}

@@ -39,9 +39,9 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET | `/products?categoryId=&page=` | Public | Both parameters optional → `{ products, pagination }`, 24 per page. |
 | GET | `/products/search?q=&page=` | Public | A case-insensitive substring of the product name (1–200 characters). Uses the same pagination and visibility as the catalog. No matches gives 200 and an empty list. |
 | GET | `/products/:productId` | Public | `{ product }` with description and all images; 404 if missing or inactive. |
-| GET | `/cart` | Signed in | `{ cart }`. |
+| GET | `/cart` | Signed in | `{ cart, cartVersion }`. Send the returned version when submitting the reviewed cart. |
 | GET | `/shipping-methods` | Public | `{ shippingMethods: [{ id, name, cost, currency }] }`, active methods, cheapest first. |
-| POST | `/checkout` | Signed in + CSRF | `{ addressId, shippingMethodId, checkoutKey }` → 201 `{ order, created: true }`, or 200 with the existing order for a repeated key. |
+| POST | `/checkout` | Signed in + CSRF | `{ addressId, shippingMethodId, checkoutKey, cartVersion? }` → 201 `{ order, created: true }`, or 200 with the existing order for a repeated key. |
 | GET | `/orders` | Signed in | `{ orders: [...] }`, the current customer's orders, newest first. |
 | GET | `/orders/:id` | Owner | `{ order }` with items, delivery and totals from the order snapshot. 404 for another customer's order. |
 | POST | `/cart/items` | Signed in + CSRF | `{ productId, quantity }` adds/increments → 201 `{ cart }`. |
@@ -52,9 +52,12 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET | `/admin/orders/:id` | Admin | `{ order }` with customer, payments, stock state and `allowedTransitions`. |
 | PATCH | `/admin/orders/:id/status` | Admin + CSRF | `{ status: "shipped" \| "delivered" \| "cancelled" }` → `{ order: { id, status } }`. |
 | GET, POST | `/admin/categories` | Admin (+ CSRF) | List all categories with product counts; create `{ name, isActive? }`. |
+| GET | `/admin/categories/:id` | Admin | `{ category: { id, name, isActive, productCount } }`, including hidden products in the count. |
 | PATCH | `/admin/categories/:id` | Admin + CSRF | `{ name?, isActive? }`. |
+| DELETE | `/admin/categories/:id` | Admin + CSRF | Hide the category and its products from the storefront. Returns 200 `{ category }`. |
 | GET, POST | `/admin/products?q=&categoryId=&page=` | Admin (+ CSRF) | List all products, including hidden ones, with on-hand, reserved and available stock; create a product. |
 | GET, PATCH | `/admin/products/:id` | Admin (+ CSRF) | Read or change `{ categoryId, name, description, price, stockQuantity, isActive }`. |
+| DELETE | `/admin/products/:id` | Admin + CSRF | Hide the product from the storefront. Returns 200 `{ product }`. |
 | POST | `/admin/products/:id/images` | Admin + CSRF | `multipart/form-data` with `image` (PNG, JPEG or WebP, ≤ 2 MB) and optional `altText` → 201 `{ product }`. |
 | POST | `/admin/products/:id/images/:imageId/primary` | Admin + CSRF | Send `{}`; makes the image the product's main image. |
 | DELETE | `/admin/products/:id/images/:imageId` | Admin + CSRF | Removes the image (and the uploaded file). |
@@ -96,7 +99,7 @@ Save an address using these fields:
 
 Family accounts saving the same location share one `user_addresses` row. Each has its own `user_address_links` row with recipient/phone. Saving an already linked location updates only that user's contact; it never edits another family's address/contact. Responses include the physical address `id`. Arbitrary user IDs, address IDs, roles and other unsupported input fields are rejected.
 
-A cart response looks like this:
+Cart writes return the following structure. A cart read also includes a top-level `cartVersion`.
 
 ```json
 {
@@ -192,8 +195,9 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 
 ### Checkout (A5)
 
-- The storefront flow is cart → address → delivery → review. `POST /checkout` accepts only IDs and a `checkoutKey` (a UUID the page generates once). The server reads the cart, the customer's own address link and an active delivery method, calculates product and delivery totals with decimal arithmetic, and saves the New order with one order-item group per cart line.
-- In the same `READ COMMITTED` transaction it locks the products in ascending ID order, then the cart rows (the cart API's order), checks availability, calls `reserveOrderStock(tx, orderId)` and empties the cart. Any failure rolls everything back, so the cart is unchanged.
+- The storefront sends the address and delivery IDs, a per-page UUID (`checkoutKey`) and the `cartVersion` returned by `GET /cart`. The version covers product IDs, names, prices and quantities. A change during review returns 409 and the storefront reloads the cart for review. Older clients can omit the version.
+- The server checks the customer's address link and delivery method. Checkout and payment both validate the full server-calculated total, including delivery, against the app's range of 0.01–999,999.99 RON. An unsupported amount returns 409 before an order or reservation is created.
+- In a `READ COMMITTED` transaction, checkout locks products in ascending ID order followed by cart rows, checks availability, saves one order-item group per line and calls `reserveOrderStock(tx, orderId)`. It removes only purchased products from that customer's cart. Later additions survive and errors roll back the transaction.
 - The order number is derived from the customer and `checkoutKey`, and it is unique. Retries with the same key return the existing order (HTTP 200, `created: false`). Each newly opened checkout page generates its own key.
 - Errors: 401 guest, 403 missing CSRF, 400 invalid fields or a client-supplied total, 404 another customer's or unknown address, 409 empty cart, inactive delivery method, unavailable product or quantity above available stock.
 - Reservations last 24 hours without a pending payment, as described under stock management.
@@ -206,7 +210,8 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 
 - All admin handlers are mounted under the guarded router in `backend/src/admin/routes.js`. Guests get 401, customers 403, and every write needs CSRF. JSON routes use `requireJsonWrite`. The image upload uses `multipart/form-data`.
 - Status changes follow Paid → Shipped → Delivered. A repeated identical change succeeds without changing anything. `paid` is refused with 400, because only the verified Stripe webhook marks an order Paid. Cancellation reuses the existing transaction: a New order without an open Checkout session releases its holds, and a Paid order restores its deducted stock once. Shipped and delivered orders cannot be cancelled.
-- A stock edit takes the product lock and is refused with 409 if the new on-hand quantity is below the units held by active reservations. Products and categories are hidden with `isActive: false` rather than deleted, which preserves order snapshots.
+- A stock edit takes the product lock and is refused with 409 if the new on-hand quantity is below the units held by active reservations.
+- Product and category DELETE requests need no body. Each sets `isActive` to false and can be repeated. Administrators can still read hidden records and restore them with `PATCH` and `{ "isActive": true }`. Restoring a category preserves each product's individual visibility. Historical orders keep their original details. Invalid IDs return 400 and missing records return 404.
 - Uploaded images are checked by their file signature (PNG, JPEG, WebP; SVG is refused), limited to 2 MB and 8 per product, stored as random file names in `backend/uploads/products/` (ignored by Git; override with `UPLOAD_DIR`) and served by the API at `/uploads/products/…`. The Vite development and preview servers proxy `/uploads` to the API, so image URLs stay relative.
 - Admin pages: `/admin` (orders, filter by status), `/admin/orders/:id`, `/admin/products`, `/admin/products/new`, `/admin/products/:id` (details, stock, visibility, images) and `/admin/categories`. The header shows **Admin** only to administrators and links to it with a full page load, so the storefront server checks access first. The admin layout re-checks `/admin/session` on client-side navigation.
 - To make a local account an administrator, register it in the storefront and run `npm --prefix backend run user:role -- you@example.com` from the root. Pass `customer` as a second argument to undo it.

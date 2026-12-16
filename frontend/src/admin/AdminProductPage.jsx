@@ -89,7 +89,12 @@ export default function AdminProductPage({ userId }) {
     setProblem('');
     setNotice('');
     try {
-      const result = await apiWrite(creating ? 'POST' : 'PATCH', creating ? '/admin/products' : `/admin/products/${productId}`, changes, userId);
+      const path = creating ? '/admin/products' : `/admin/products/${productId}`;
+      // Keep simultaneous edits and visibility changes in one transaction.
+      const hideOnly = changes.isActive === false && Object.keys(changes).length === 1;
+      const result = hideOnly
+        ? await apiWrite('DELETE', path, undefined, userId)
+        : await apiWrite(creating ? 'POST' : 'PATCH', path, changes, userId);
       if (creating) navigate(`/admin/products/${result.product.id}`, { replace: true, state: { created: true } });
       else { loaded.replaceData(result); setNotice('Product saved.'); }
     } catch (failure) {

@@ -78,6 +78,18 @@ test('signed sandbox callbacks, concurrent reservations and cancellation preserv
     const [product] = await db.execute(`INSERT INTO products (category_id,name,description,price,stock_quantity)
       VALUES (?,'Sandbox fixture','Payment integration product',12.99,1)`, [categoryId]);
     productId = product.insertId;
+    // Older versions could persist an order over the limit. Reject it before opening a payment.
+    const oversized = await createOrder(owner);
+    await db.execute('UPDATE orders SET subtotal = 999988.00, total = 1000000.00 WHERE id = ?', [oversized]);
+    await db.execute(`UPDATE order_item_products line JOIN order_items item USING (order_item_id)
+      SET line.unit_price = 999988.00 WHERE item.order_id = ?`, [oversized]);
+    const rejected = await buyer.post(start(oversized), {});
+    assert.equal(rejected.status, 409);
+    assert.match(rejected.body.error, /999999\.99/);
+    assert.equal(sessions.size, 0);
+    assert.equal(await available(), 1);
+    assert.equal((await cancel(admin, oversized)).status, 200);
+
     const orderId = await createOrder(owner);
     const competingId = await createOrder(otherOwner);
     const status = '/orders/' + orderId + '/payment';

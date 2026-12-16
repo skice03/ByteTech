@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { addItem, replaceQuantity } from './validation.js';
 import { pathId } from '../validation.js';
-import { formatCart } from './totals.js';
+import { cartVersion, formatCart } from './totals.js';
 
 export function createCartRoutes({ store, security }) {
   const router = Router();
   router.use(security.requireLogin);
-  router.get('/', async (req, res) => res.json({ cart: formatCart(await store.listCart(req.account.user.id)) }));
+  router.get('/', async (req, res) => {
+    const rows = await store.listCart(req.account.user.id);
+    res.json({ cart: formatCart(rows), cartVersion: cartVersion(rows) });
+  });
   router.post('/items', security.protectCsrf, async (req, res) => {
     const { productId, quantity } = addItem(req.body);
     res.status(201).json({ cart: formatCart(await store.changeQuantity(req.account.user.id, productId, quantity, 'add')) });

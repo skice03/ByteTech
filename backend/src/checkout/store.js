@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { withTransaction } from '../database.js';
 import { HttpError } from '../errors.js';
-import { Money } from '../money.js';
+import { assertPayableTotal, Money } from '../money.js';
+import { cartVersion } from '../cart/totals.js';
 import { availableStock, reserveOrderStock } from '../stock/store.js';
 
 // The same customer and checkout key always produce the same order number, so a repeated
@@ -43,7 +44,7 @@ export function createCheckoutStore(db) {
       const [rows] = await db.execute('SELECT id, name, cost FROM shipping_methods WHERE is_active = TRUE ORDER BY cost, id');
       return rows;
     },
-    async placeOrder(userId, { addressId, shippingMethodId, checkoutKey }) {
+    async placeOrder(userId, { addressId, shippingMethodId, checkoutKey, cartVersion: reviewedVersion }) {
       const orderNumber = orderNumberFor(userId, checkoutKey);
       try {
         return await withTransaction(db, async tx => {
@@ -60,11 +61,12 @@ export function createCheckoutStore(db) {
           if (!shipping) throw new HttpError(409, 'That delivery method is not available. Choose another one.');
 
           const lines = await lockedCart(tx, userId);
-          if (!lines.length) {
-            // A concurrent identical submission may have just committed and emptied the cart.
+          if (!lines.length || (reviewedVersion && reviewedVersion !== cartVersion(lines))) {
+            // A concurrent retry may have committed while this request waited for locks.
             const committed = await existingOrder(tx, userId, orderNumber);
             if (committed) return { order: committed, created: false };
-            throw new HttpError(409, 'Your cart is empty.');
+            if (!lines.length) throw new HttpError(409, 'Your cart is empty.');
+            throw new HttpError(409, 'Your cart or product prices changed. Review the updated order before placing it.');
           }
           for (const line of lines) {
             if (!Number(line.active)) throw new HttpError(409, `${line.name} is no longer available. Remove it from your cart.`);
@@ -74,7 +76,7 @@ export function createCheckoutStore(db) {
           }
           const subtotal = lines.reduce((sum, line) => sum.plus(new Money(line.price).times(line.quantity)), new Money(0));
           const total = subtotal.plus(shipping.cost);
-          if (total.times(100).lt(1)) throw new HttpError(409, 'Order total must be at least 0.01 RON.');
+          assertPayableTotal(total);
 
           const [order] = await tx.execute(`INSERT INTO orders (order_number, user_id, shipping_method_id, shipping_method_name,
             subtotal, shipping_cost, total, recipient_name, phone, address_line, city, region, postal_code)
@@ -90,7 +92,11 @@ export function createCheckoutStore(db) {
               VALUES (?, ?, ?, ?, ?)`, [group.insertId, line.productId, line.name, line.price, line.quantity]);
           }
           await reserveOrderStock(tx, order.insertId);
-          await tx.execute('DELETE FROM cart_items WHERE user_id = ?', [userId]);
+          // A different product may have been added in another tab after we locked these lines.
+          await tx.execute(`DELETE FROM cart_items WHERE user_id = ? AND product_id IN (
+            SELECT line.product_id FROM order_items item JOIN order_item_products line USING (order_item_id)
+            WHERE item.order_id = ?
+          )`, [userId, order.insertId]);
           const [[saved]] = await tx.execute(`SELECT ${orderSummary} FROM orders WHERE id = ?`, [order.insertId]);
           return { order: saved, created: true };
         }, { readCommitted: true });

@@ -11,6 +11,13 @@ import { altTextInput, categoryInput, productInput, productListQuery } from './v
 export const adminPageSize = 25;
 const maxImagesPerProduct = 8;
 
+const categoryColumns = `c.id, c.name, c.is_active AS isActive,
+  (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS productCount`;
+
+function formatCategory(row) {
+  return { id: row.id, name: row.name, isActive: Boolean(row.isActive), productCount: Number(row.productCount) };
+}
+
 const productColumns = `p.id, p.name, p.description, p.price, p.stock_quantity AS stockQuantity, p.is_active AS isActive,
   ${availableStock} AS availableQuantity, ${reservedStock} AS reservedQuantity,
   c.id AS categoryId, c.name AS categoryName, c.is_active AS categoryActive,
@@ -54,9 +61,13 @@ function duplicateName(error) {
 export function createAdminCatalogStore(db, uploadDir) {
   return {
     async listCategories() {
-      const [rows] = await db.execute(`SELECT c.id, c.name, c.is_active AS isActive, COUNT(p.id) AS productCount
-        FROM categories c LEFT JOIN products p ON p.category_id = c.id GROUP BY c.id, c.name, c.is_active ORDER BY c.name`);
-      return rows.map(row => ({ id: row.id, name: row.name, isActive: Boolean(row.isActive), productCount: Number(row.productCount) }));
+      const [rows] = await db.execute(`SELECT ${categoryColumns} FROM categories c ORDER BY c.name`);
+      return rows.map(formatCategory);
+    },
+    async findCategory(categoryId) {
+      const [[row]] = await db.execute(`SELECT ${categoryColumns} FROM categories c WHERE c.id = ?`, [categoryId]);
+      if (!row) throw new HttpError(404, 'Category not found.');
+      return formatCategory(row);
     },
     async createCategory({ name, isActive = true }) {
       const [result] = await db.execute('INSERT INTO categories (name, is_active) VALUES (?, ?)', [name, isActive]).catch(duplicateName);
@@ -68,7 +79,7 @@ export function createAdminCatalogStore(db, uploadDir) {
       const [result] = await db.execute(`UPDATE categories SET ${entries.map(([key]) => `${columns[key]} = ?`).join(', ')} WHERE id = ?`,
         [...entries.map(([, value]) => value), categoryId]).catch(duplicateName);
       if (!result.affectedRows) throw new HttpError(404, 'Category not found.');
-      return (await this.listCategories()).find(category => category.id === categoryId);
+      return this.findCategory(categoryId);
     },
     async listProducts({ q, categoryId, page }) {
       const conditions = [], params = [];
@@ -179,8 +190,15 @@ export function adminCatalogRoutes({ store, security }) {
   router.post('/categories', json, async (req, res) => {
     res.status(201).json({ category: await store.createCategory(categoryInput(req.body, true)) });
   });
+  router.get('/categories/:id', async (req, res) => {
+    res.json({ category: await store.findCategory(pathId(req.params.id, 'category')) });
+  });
   router.patch('/categories/:id', json, async (req, res) => {
     res.json({ category: await store.updateCategory(pathId(req.params.id, 'category'), categoryInput(req.body, false)) });
+  });
+  // Soft deletion keeps purchased items and the visibility of individual products intact.
+  router.delete('/categories/:id', async (req, res) => {
+    res.json({ category: await store.updateCategory(pathId(req.params.id, 'category'), { isActive: false }) });
   });
   router.get('/products', async (req, res) => res.json(await store.listProducts(productListQuery(req.query))));
   router.post('/products', json, async (req, res) => {
@@ -193,6 +211,9 @@ export function adminCatalogRoutes({ store, security }) {
   });
   router.patch('/products/:id', json, async (req, res) => {
     res.json({ product: await store.updateProduct(pathId(req.params.id), productInput(req.body, false)) });
+  });
+  router.delete('/products/:id', async (req, res) => {
+    res.json({ product: await store.updateProduct(pathId(req.params.id), { isActive: false }) });
   });
   router.post('/products/:id/images', receiveImage, async (req, res) => {
     const productId = pathId(req.params.id);

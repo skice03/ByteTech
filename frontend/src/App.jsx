@@ -20,7 +20,11 @@ import AdminCategoriesPage from './admin/AdminCategoriesPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
 function CategoryNav() {
-  const { data } = useApi('/categories');
+  const { data, reload } = useApi('/categories');
+  useEffect(() => {
+    window.addEventListener('bytetech-categories-changed', reload);
+    return () => window.removeEventListener('bytetech-categories-changed', reload);
+  }, [reload]);
   return (
     <nav className="category-nav" aria-label="Categories">
       <NavLink to="/" end>All products</NavLink>

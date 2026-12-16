@@ -1,6 +1,11 @@
-import Decimal from 'decimal.js';
+import { createHash } from 'node:crypto';
+import { Money } from '../money.js';
 
-const Money = Decimal.clone({ precision: 40 });
+// Both cart and checkout read in product ID order. Stock is checked separately.
+export function cartVersion(rows) {
+  const lines = rows.map(row => [row.productId, row.name, row.price, row.quantity]);
+  return createHash('sha256').update(JSON.stringify(lines)).digest('hex');
+}
 
 export function formatCart(rows) {
   let total = new Money(0), itemCount = 0;
