@@ -158,7 +158,7 @@ Payment and stock tests cover signed confirmations, session retries, concurrent 
 
 3. Sign in, add a product to your cart and choose **Proceed to checkout**. Save or select an address, choose delivery, review the total and click **Place order**. The payment page displays the new order number.
 
-4. Click **Pay with Stripe (test)**. Try the decline card `4000 0000 0000 0002`. The order stays **Unpaid** and Checkout allows another attempt. Then try `4242 4242 4242 4242`, a future expiry and any three-digit CVC. After the CLI reports HTTP 200 for `checkout.session.completed`, the order page should show **paid**. Use **Refresh status** if the redirect arrived first. [Stripe test cards](https://docs.stripe.com/testing)
+4. Click **Pay with Stripe**. Try the decline card `4000 0000 0000 0002`. The order stays **Unpaid** and Checkout allows another attempt. Then try `4242 4242 4242 4242`, a future expiry and any three-digit CVC. After the CLI reports HTTP 200 for `checkout.session.completed`, the order page should show **paid**. Use **Refresh status** if the redirect arrived first. [Stripe test cards](https://docs.stripe.com/testing)
 
 ### Checkout integration
 

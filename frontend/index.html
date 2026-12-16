@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ByteTech: computer hardware, peripherals and software licenses." />
+    <link rel="icon" href="/bytetech.svg" type="image/svg+xml" />
+    <script>
+      // Apply the saved theme before the first paint, even on a direct page load.
+      let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      try {
+        const saved = localStorage.getItem('bytetech-theme');
+        if (saved === 'dark' || saved === 'light') theme = saved;
+      } catch { /* Storage may be disabled. */ }
+      document.documentElement.dataset.theme = theme;
+    </script>
     <title>ByteTech</title>
   </head>
   <body>

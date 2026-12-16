@@ -147,7 +147,7 @@ export default function CheckoutPage({ userId }) {
               <button className="primary" disabled={placing || unavailable.length > 0} onClick={placeOrder}>
                 {placing ? 'Placing order…' : 'Place order'}</button>
             </div>
-            <p className="muted small">After placing the order you can pay securely with Stripe (test mode).
+            <p className="muted small">After placing the order you can pay securely with Stripe.
               Your items are held for 24 hours while the order awaits payment.</p>
           </>}
           {problem && <p className="error" role="alert">{problem}</p>}

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { apiRequest, apiWrite, useApi } from './api.js';
 import ProductSearch from './components/ProductSearch.jsx';
+import ThemeToggle from './components/ThemeToggle.jsx';
+import FaqPage from './pages/FaqPage.jsx';
 import AccountPage from './pages/AccountPage.jsx';
 import CartPage from './pages/CartPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -111,6 +113,7 @@ export default function App() {
               <button type="button" disabled={loggingOut} onClick={logout}>Log out</button>
             </> : <Link to="/login">Log in</Link>}
           </nav>
+          <ThemeToggle />
         </div>
         {accountError && <p className="container" role="alert">{accountError}</p>}
         <div className="container">
@@ -120,6 +123,7 @@ export default function App() {
       <main className="container">
         <Routes>
           <Route path="/" element={<CatalogPage />} />
+          <Route path="/faq" element={<FaqPage />} />
           <Route path="/search" element={<CatalogPage search />} />
           <Route path="/login" element={<LoginPage user={user} onLogin={login} />} />
           <Route path="/account" element={<SignedIn user={user}><AccountPage key={user?.id} user={user} /></SignedIn>} />
@@ -143,7 +147,10 @@ export default function App() {
         </Routes>
       </main>
       <footer className="site-footer">
-        <div className="container">ByteTech · Prices in RON · Product images are illustrations.</div>
+        <div className="container footer-row">
+          <p><strong>ByteTech</strong> is an online store for computers, components, peripherals and software licenses.</p>
+          <Link to="/faq">FAQ</Link>
+        </div>
       </footer>
     </>
   );

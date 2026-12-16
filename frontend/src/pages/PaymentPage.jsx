@@ -55,7 +55,7 @@ export default function PaymentPage({ userId }) {
     {order.status === 'new' && (waiting
       ? <p role="status">Waiting for Stripe to confirm the payment…{' '}
         {checks >= maxChecks && <button type="button" onClick={() => { setChecks(0); payment.reload(); }}>Refresh status</button>}</p>
-      : <button className="primary pay-button" onClick={pay} disabled={opening}>{opening ? 'Opening Stripe…' : 'Pay with Stripe (test)'}</button>)}
+      : <button className="primary pay-button" onClick={pay} disabled={opening}>{opening ? 'Opening Stripe…' : 'Pay with Stripe'}</button>)}
     {problem && <p className="error" role="alert">{problem}</p>}
     {details.data && <OrderDetails order={details.data.order} />}
     {details.error && <p className="error" role="alert">{details.error.message}</p>}
