@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { apiRequest, apiWrite, useApi } from './api.js';
+import { filterKeys } from './catalog.js';
+import HomePage from './pages/HomePage.jsx';
+import Reviews from './components/Reviews.jsx';
 import ProductSearch from './components/ProductSearch.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import FaqPage from './pages/FaqPage.jsx';
@@ -21,20 +24,14 @@ import AdminProductPage from './admin/AdminProductPage.jsx';
 import AdminCategoriesPage from './admin/AdminCategoriesPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
-function CategoryNav() {
-  const { data, reload } = useApi('/categories');
-  useEffect(() => {
-    window.addEventListener('bytetech-categories-changed', reload);
-    return () => window.removeEventListener('bytetech-categories-changed', reload);
-  }, [reload]);
-  return (
-    <nav className="category-nav" aria-label="Categories">
-      <NavLink to="/" end>All products</NavLink>
-      {data?.categories.map(category => (
-        <NavLink key={category.id} to={`/categories/${category.id}`}>{category.name}</NavLink>
-      ))}
-    </nav>
-  );
+function Storefront() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  // Keep catalog links shared before the category home page was introduced.
+  if (['page', 'categoryId', ...filterKeys].some(key => params.has(key))) {
+    return <Navigate replace to={`/products${search}`} />;
+  }
+  return <HomePage />;
 }
 
 function SignedIn({ user, children }) {
@@ -104,25 +101,23 @@ export default function App() {
           <Link to="/" className="logo">Byte<span>Tech</span></Link>
           <ProductSearch />
           <nav className="account-nav" aria-label="Shopping and account">
-            <Link to="/cart">Cart</Link>
+            <NavLink to="/cart">Cart</NavLink>
             {user ? <>
-              <Link to="/orders">Orders</Link>
-              <Link to="/account">Your account</Link>
+              <NavLink to="/orders">Orders</NavLink>
+              <NavLink to="/account">Your account</NavLink>
               {/* A full page load lets the storefront server check admin access before serving /admin. */}
-              {user.role === 'admin' && <a href="/admin">Admin</a>}
+              {user.role === 'admin' && <NavLink to="/admin" reloadDocument>Admin</NavLink>}
               <button type="button" disabled={loggingOut} onClick={logout}>Log out</button>
-            </> : <Link to="/login">Log in</Link>}
+            </> : <NavLink to="/login">Log in</NavLink>}
           </nav>
           <ThemeToggle />
         </div>
         {accountError && <p className="container" role="alert">{accountError}</p>}
-        <div className="container">
-          <CategoryNav />
-        </div>
       </header>
       <main className="container">
         <Routes>
-          <Route path="/" element={<CatalogPage />} />
+          <Route path="/" element={<Storefront />} />
+          <Route path="/products" element={<CatalogPage />} />
           <Route path="/faq" element={<FaqPage />} />
           <Route path="/search" element={<CatalogPage search />} />
           <Route path="/login" element={<LoginPage user={user} onLogin={login} />} />
@@ -140,6 +135,7 @@ export default function App() {
             <Route path="products" element={<AdminProductsPage />} />
             <Route path="products/new" element={<AdminProductPage userId={user?.id} />} />
             <Route path="products/:productId" element={<AdminProductPage userId={user?.id} />} />
+            <Route path="reviews" element={<Reviews moderator={user} />} />
             <Route path="categories" element={<AdminCategoriesPage userId={user?.id} />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

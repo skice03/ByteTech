@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { formatPrice } from '../api.js';
+import { Rating } from './Reviews.jsx';
 import Availability from './Availability.jsx';
 
 export default function ProductCard({ product }) {
@@ -11,6 +12,7 @@ export default function ProductCard({ product }) {
       <div className="product-card-body">
         <span className="muted small">{product.category.name}</span>
         <h2>{product.name}</h2>
+        <Rating product={product} />
         <p className="price">{formatPrice(product.price)}</p>
         <Availability product={product} />
       </div>

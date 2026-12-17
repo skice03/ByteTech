@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { withTransaction } from '../database.js';
 import { HttpError } from '../errors.js';
-import { assertPayableTotal, Money } from '../money.js';
+import { assertPayableTotal, money, Money } from '../money.js';
 import { cartVersion } from '../cart/totals.js';
 import { availableStock, reserveOrderStock } from '../stock/store.js';
 
@@ -44,7 +44,7 @@ export function createCheckoutStore(db) {
       const [rows] = await db.execute('SELECT id, name, cost FROM shipping_methods WHERE is_active = TRUE ORDER BY cost, id');
       return rows;
     },
-    async placeOrder(userId, { addressId, shippingMethodId, checkoutKey, cartVersion: reviewedVersion }) {
+    async placeOrder(userId, { addressId, shippingMethodId, checkoutKey, deliveryReview, cartVersion: reviewedVersion }) {
       const orderNumber = orderNumberFor(userId, checkoutKey);
       try {
         return await withTransaction(db, async tx => {
@@ -59,6 +59,12 @@ export function createCheckoutStore(db) {
           const [[shipping]] = await tx.execute('SELECT id, name, cost FROM shipping_methods WHERE id = ? AND is_active = TRUE',
             [shippingMethodId]);
           if (!shipping) throw new HttpError(409, 'That delivery method is not available. Choose another one.');
+
+          // A saved address can keep its ID when its recipient changes in another tab.
+          if (deliveryReview && (address.recipientName !== deliveryReview.recipientName || address.phone !== deliveryReview.phone ||
+            shipping.name !== deliveryReview.methodName || money(shipping.cost) !== deliveryReview.cost)) {
+            throw new HttpError(409, 'Delivery details changed. Review the address and delivery cost again.');
+          }
 
           const lines = await lockedCart(tx, userId);
           if (!lines.length || (reviewedVersion && reviewedVersion !== cartVersion(lines))) {

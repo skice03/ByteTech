@@ -39,6 +39,30 @@ test('A1 seed and catalog reads with MySQL', async t => {
       assert.equal(Number(images.count), first.images);
     });
 
+    await t.test('home previews include empty categories and use the first visible product image', async () => {
+      const [category] = await db.execute('INSERT INTO categories (name) VALUES (?)', [randomUUID()]);
+      const id = category.insertId;
+      const preview = async () => (await browser.request('GET', '/categories')).body.categories.find(c => c.id === id);
+      try {
+        assert.equal((await preview()).previewImage, null);
+        for (const active of [false, true]) {
+          const [item] = await db.execute(`INSERT INTO products (name, description, price, category_id, is_active)
+            VALUES ('Preview', 'Preview fixture', 10, ?, ?)`, [id, active]);
+          await db.execute(`INSERT INTO product_images (product_id, url, alt_text, sort_order)
+            VALUES (?, '/secondary.svg', 'Secondary', 1), (?, ?, 'Primary', 0)`,
+          [item.insertId, item.insertId, active ? '/primary.svg' : '/hidden.svg']);
+        }
+        const result = await preview();
+        assert.equal(result.previewImage, '/primary.svg');
+        assert.equal(result.productCount, 1);
+        await db.execute('UPDATE categories SET is_active = FALSE WHERE id = ?', [id]);
+        assert.equal(await preview(), undefined);
+      } finally {
+        await db.execute('DELETE FROM products WHERE category_id = ?', [id]);
+        await db.execute('DELETE FROM categories WHERE id = ?', [id]);
+      }
+    });
+
     await t.test('catalog routes read seeded products, categories and images from MySQL', async () => {
       const categories = (await browser.request('GET', '/categories')).body.categories;
       for (const category of catalog) {

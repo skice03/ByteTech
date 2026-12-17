@@ -6,6 +6,7 @@ import { createAccountRoutes } from './accounts/routes.js';
 import { createSessionSecurity } from './accounts/security.js';
 import { createCartStore } from './cart/store.js';
 import { createCartRoutes } from './cart/routes.js';
+import { reviewRoutes } from './catalog/reviews.js';
 import { createCatalogStore } from './catalog/store.js';
 import { createCatalogRoutes } from './catalog/routes.js';
 import { HttpError } from './errors.js';
@@ -54,6 +55,7 @@ export function createApp({ db, corsOrigin = 'http://localhost:5173', sessionOpt
   api.use(security.requireJsonWrite);
   api.use(createAccountRoutes({ store: accounts, security, attemptLimit }));
   api.use(createCatalogRoutes({ store: stores.catalog ?? createCatalogStore(db) }));
+  api.use(reviewRoutes(db, security));
   api.use(paymentRoutes({ gateway, store: payments, security, origin: corsOrigin }));
   api.use('/cart', createCartRoutes({ store: stores.cart ?? createCartStore(db), security }));
   api.use(createCheckoutRoutes({ store: stores.checkout ?? createCheckoutStore(db), security }));

@@ -43,6 +43,18 @@ export function createAccountStore(db) {
         JOIN user_addresses a ON a.id = saved.address_id WHERE saved.user_id = ? ORDER BY a.id`, [userId]);
       return rows;
     },
+    async deleteAddress(userId, addressId) {
+      return withTransaction(db, async connection => {
+        // Lock the shared location first, in the same order as a concurrent address save.
+        await connection.execute('SELECT id FROM user_addresses WHERE id = ? FOR UPDATE', [addressId]);
+        const [result] = await connection.execute('DELETE FROM user_address_links WHERE user_id = ? AND address_id = ?',
+          [userId, addressId]);
+        if (!result.affectedRows) return false;
+        await connection.execute(`DELETE FROM user_addresses WHERE id = ?
+          AND NOT EXISTS (SELECT 1 FROM user_address_links WHERE address_id = ?)`, [addressId, addressId]);
+        return true;
+      });
+    },
     async createAddress(userId, address) {
       return withTransaction(db, async connection => {
         // LAST_INSERT_ID makes insertId return the shared location's ID even when it already exists.

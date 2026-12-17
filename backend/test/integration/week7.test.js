@@ -66,6 +66,22 @@ test('A4/A3 with MySQL migrations, persistence, constraints and concurrent reque
       assert.equal((await second.request('GET', '/addresses')).body.addresses[0].recipientName, 'Updated family member');
     });
 
+    await t.test('deleting a shared address preserves other contacts and removes only unused locations', async () => {
+      const path = '/addresses/' + addressId;
+      assert.equal((await client(app).request('DELETE', path)).status, 401);
+      assert.equal((await first.request('DELETE', path)).status, 403);
+      assert.equal((await first.mutate('DELETE', '/addresses/0')).status, 400);
+      assert.equal((await first.mutate('DELETE', path)).status, 204);
+      assert.deepEqual((await first.request('GET', '/addresses')).body.addresses, []);
+      assert.equal((await first.mutate('DELETE', path)).status, 404);
+      assert.equal((await second.request('GET', '/addresses')).body.addresses[0].recipientName, 'Updated family member');
+      assert.equal((await second.mutate('DELETE', path)).status, 204);
+      const [rows] = await db.execute('SELECT id FROM user_addresses WHERE id = ?', [addressId]);
+      assert.equal(rows.length, 0);
+      addressId = (await first.post('/addresses', location)).body.address.id;
+      assert.equal((await second.post('/addresses', { ...location, recipientName: 'Updated family member' })).body.address.id, addressId);
+    });
+
     // Test fixtures only; the A1 catalog/seed implementation belongs to Alexandru.
     const [category] = await db.execute('INSERT INTO categories (name) VALUES (?)', [`Integration ${run}`]);
     categoryId = category.insertId;

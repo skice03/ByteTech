@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { credentials, deliveryAddress } from './validation.js';
 import { hashPassword, verifyPassword } from './security.js';
 import { HttpError } from '../errors.js';
+import { pathId } from '../validation.js';
 
 export function createAccountRoutes({ store, security, attemptLimit = 20 }) {
   const router = Router();
@@ -36,6 +37,11 @@ export function createAccountRoutes({ store, security, attemptLimit = 20 }) {
   });
   router.post('/addresses', security.requireLogin, security.protectCsrf, async (req, res) => {
     res.status(201).json({ address: await store.createAddress(req.account.user.id, deliveryAddress(req.body)) });
+  });
+  router.delete('/addresses/:addressId', security.requireLogin, security.protectCsrf, async (req, res) => {
+    const removed = await store.deleteAddress(req.account.user.id, pathId(req.params.addressId, 'address'));
+    if (!removed) throw new HttpError(404, 'Saved address not found.');
+    res.sendStatus(204);
   });
   return router;
 }

@@ -82,6 +82,20 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       assert.equal((await admin.request('GET', '/admin/products?sort=name')).status, 400);
     });
 
+    await t.test('B1 filters combine with name search and sort by numeric price or creation date', async () => {
+      const url = `/products/search?q=${run}&categoryId=${categoryIds[0]}&availability=in-stock`;
+      const ids = async suffix => (await guest.request('GET', url + suffix)).body.products.map(p => p.id);
+      assert.deepEqual(await ids('&minPrice=20&maxPrice=20.00'), [productIds[1]]);
+      assert.deepEqual(await ids('&minPrice=20.01&maxPrice=100.50'), [productIds[0]]);
+      assert.deepEqual(await ids('&maxPrice=19.99'), []);
+      assert.deepEqual(await ids('&sort=price-asc'), [...productIds].reverse());
+      assert.deepEqual(await ids('&sort=price-desc'), productIds);
+      // Make the lower ID newer so sorting by ID alone would fail.
+      await db.execute("UPDATE products SET created_at='2020-01-01' WHERE id=?", [productIds[1]]);
+      assert.deepEqual(await ids('&sort=newest'), productIds);
+      assert.deepEqual(await ids('&sort=oldest'), [...productIds].reverse());
+    });
+
     await t.test('shipping methods are public and checkout rejects invalid requests without creating orders', async () => {
       const methods = (await guest.request('GET', '/shipping-methods')).body.shippingMethods;
       standard = methods.find(method => method.name === 'Standard');
@@ -137,6 +151,19 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       assert.deepEqual((await buyer.request('GET', '/cart')).body.cart, before);
     });
 
+    await t.test('checkout rejects a changed recipient or shipping quote before reserving stock', async () => {
+      const deliveryReview = { recipientName: address.recipientName, phone: address.phone, methodName: standard.name, cost: standard.cost };
+      const request = { addressId: buyerAddress, shippingMethodId: standard.id, checkoutKey: randomUUID() };
+      assert.equal((await checkout(buyer, { ...request, deliveryReview: {} })).status, 400);
+      for (const change of [{ recipientName: 'Previous name' }, { phone: '0700000000' }, { cost: '1.00' }, { methodName: 'Old' }]) {
+        const response = await checkout(buyer, { ...request, deliveryReview: { ...deliveryReview, ...change } });
+        assert.equal(response.status, 409);
+        assert.match(response.body.error, /Delivery details changed/);
+      }
+      assert.deepEqual(await orderIds(), []);
+      assert.equal((await buyer.request('GET', '/cart')).body.cart.items.length, 2);
+    });
+
     await t.test('a changed quantity or price requires another review and preserves the cart', async () => {
       const { cartVersion } = (await buyer.request('GET', '/cart')).body;
       assert.match(cartVersion, /^[a-f0-9]{64}$/);
@@ -156,7 +183,8 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
     await t.test('delivery choice changes the server total; repeated submissions create one order', async () => {
       const key = randomUUID();
       const { cartVersion } = (await buyer.request('GET', '/cart')).body;
-      const body = { addressId: buyerAddress, shippingMethodId: express.id, checkoutKey: key, cartVersion };
+      const body = { addressId: buyerAddress, shippingMethodId: express.id, checkoutKey: key, cartVersion,
+        deliveryReview: { recipientName: address.recipientName, phone: address.phone, methodName: express.name, cost: express.cost } };
       const results = await Promise.all([checkout(buyer, body), checkout(buyer, body), checkout(buyer, body)]);
       assert.deepEqual(results.map(result => result.status).sort(), [200, 200, 201]);
       const ids = new Set(results.map(result => result.body.order.id));
@@ -175,7 +203,8 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       assert.equal(hold.n, 2);
       // This is a new cart. The previous checkout's version cannot approve it.
       assert.equal((await buyer.post('/cart/items', { productId: productIds[1], quantity: 1 })).status, 201);
-      const next = { ...body, shippingMethodId: standard.id, checkoutKey: randomUUID() };
+      const next = { ...body, shippingMethodId: standard.id, checkoutKey: randomUUID(),
+        deliveryReview: { ...body.deliveryReview, methodName: standard.name, cost: standard.cost } };
       assert.equal((await checkout(buyer, next)).status, 409);
       next.cartVersion = (await buyer.request('GET', '/cart')).body.cartVersion;
       const standardOrder = await checkout(buyer, next);
@@ -251,6 +280,8 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       ]);
       assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
       assert.equal(await available(lastUnit), 0);
+      const filtered = await guest.request('GET', `/products?categoryId=${categoryIds[0]}&availability=out-of-stock`);
+      assert.ok(filtered.body.products.some(p => p.id === lastUnit), 'B1 must count active holds');
       const loser = results[0].status === 409 ? buyer : other;
       assert.equal((await loser.request('GET', '/cart')).body.cart.items.length, 1);
     });
@@ -355,6 +386,15 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       assert.equal((await guest.request('GET', productPath)).status, 200);
     });
 
+    await t.test('removing a saved address blocks stale checkout but preserves the delivered order', async () => {
+      const before = (await buyer.request('GET', '/orders/' + orderId)).body.order;
+      assert.equal((await other.mutate('DELETE', '/addresses/' + buyerAddress)).status, 404);
+      assert.equal((await buyer.mutate('DELETE', '/addresses/' + buyerAddress)).status, 204);
+      const stale = await checkout(buyer, { addressId: buyerAddress, shippingMethodId: standard.id, checkoutKey: randomUUID() });
+      assert.equal(stale.status, 404);
+      assert.deepEqual((await buyer.request('GET', '/orders/' + orderId)).body.order, before);
+    });
+
     await t.test('image uploads check the administrator, file contents and size', async () => {
       const url = `/admin/products/${productIds[1]}/images`;
       const upload = (account, fields, file) => account.mutate('POST', url, undefined, multipart(fields, file));
@@ -376,6 +416,42 @@ test('A5 checkout, A8 order history and A9 administration with MySQL', async t =
       const removed = await admin.mutate('DELETE', `${url}/${saved.id}`);
       assert.equal(removed.status, 200);
       assert.deepEqual(await readdir(path.join(uploadDir, 'products')), []);
+    });
+
+    await t.test('permanent deletion protects order history and nonempty categories', async () => {
+      const before = (await buyer.request('GET', '/orders/' + orderId)).body.order;
+      for (const path of ['/admin/products/' + productIds[0], '/admin/categories/' + categoryIds[0]]) {
+        const url = path + '?permanent=true';
+        assert.equal((await guest.request('DELETE', url)).status, 401);
+        assert.equal((await buyer.mutate('DELETE', url)).status, 403);
+        assert.equal((await admin.request('DELETE', url)).status, 403);
+        assert.equal((await admin.mutate('DELETE', path + '?permanent=typo')).status, 400);
+        assert.equal((await admin.mutate('DELETE', url)).status, 409);
+        assert.equal((await admin.request('GET', path)).status, 200);
+      }
+      assert.deepEqual((await buyer.request('GET', '/orders/' + orderId)).body.order, before);
+    });
+
+    await t.test('permanent deletion removes uploaded files, cart entries and empty categories', async () => {
+      const categoryId = (await admin.post('/admin/categories', { name: 'Delete ' + run })).body.category.id;
+      categoryIds.push(categoryId);
+      const { id } = (await admin.post('/admin/products', {
+        categoryId, name: run, description: 'Disposable', price: '12.00', stockQuantity: 3
+      })).body.product;
+      productIds.push(id);
+      const product = '/admin/products/' + id, category = '/admin/categories/' + categoryId;
+      const image = multipart({}, { name: 'test.png', type: 'image/png', bytes: png });
+      assert.equal((await admin.mutate('POST', product + '/images', undefined, image)).status, 201);
+      assert.equal((await buyer.post('/cart/items', { productId: id, quantity: 1 })).status, 201);
+      assert.equal((await admin.mutate('DELETE', product)).status, 200);
+      assert.equal((await admin.mutate('DELETE', category + '?permanent=true')).status, 409);
+      for (const path of [product, category]) {
+        assert.equal((await admin.mutate('DELETE', path + '?permanent=true')).status, 204);
+        assert.equal((await admin.request('GET', path)).status, 404);
+        assert.equal((await admin.mutate('DELETE', path + '?permanent=true')).status, 404);
+      }
+      assert.deepEqual(await readdir(path.join(uploadDir, 'products')), []);
+      assert.deepEqual((await db.execute('SELECT * FROM cart_items WHERE product_id=?', [id]))[0], []);
     });
   } finally {
     try {

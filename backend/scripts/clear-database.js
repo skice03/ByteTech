@@ -5,7 +5,7 @@ import { createDatabase, withTransaction } from '../src/database.js';
 // Delete children before parents so foreign keys stay enforced throughout the transaction.
 const tables = [
   'payment_events', 'payments', 'stock_reservations', 'order_item_products', 'order_items', 'orders',
-  'cart_items', 'user_address_links', 'user_sessions', 'user_addresses', 'users',
+  'reviews', 'cart_items', 'user_address_links', 'user_sessions', 'user_addresses', 'users',
   'product_images', 'products', 'categories', 'shipping_methods'
 ];
 
@@ -38,7 +38,7 @@ async function clearDatabase() {
       }
       for (const table of tables) await tx.query('DELETE FROM ??', [table]);
     });
-    console.log('Cleared all 15 application tables. Schema and migration history are intact.');
+    console.log(`Cleared all ${tables.length} application tables. Schema and migration history are intact.`);
   } finally { await db.end(); }
 }
 

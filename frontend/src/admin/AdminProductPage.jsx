@@ -78,6 +78,21 @@ export default function AdminProductPage({ userId }) {
     document.title = `${creating ? 'New product' : product?.name ?? 'Product'} · Administration · ByteTech`;
   }, [creating, product]);
 
+  async function deleteProduct() {
+    if (!window.confirm(`Permanently delete “${product.name}”, its images and its entries in shopping carts? This cannot be undone.`)) return;
+    setSaving(true);
+    setProblem('');
+    setNotice('');
+    try {
+      await apiWrite('DELETE', `/admin/products/${productId}?permanent=true`, undefined, userId);
+      navigate('/admin/products', { replace: true });
+    } catch (failure) {
+      setProblem(failure.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save(event) {
     event.preventDefault();
     const values = readForm(event.currentTarget);
@@ -139,6 +154,7 @@ export default function AdminProductPage({ userId }) {
           <label className="checkbox"><input name="isActive" type="checkbox" defaultChecked={product?.isActive ?? true} /> Visible in the store</label>
           <button className="primary" disabled={saving}>{saving ? 'Saving…' : creating ? 'Create product' : 'Save changes'}</button>
         </form>
+        {!creating && <button type="button" className="danger" disabled={saving} onClick={deleteProduct}>Delete product</button>}
         {notice && <p className="success" role="status">{notice}</p>}
         {problem && <p className="error" role="alert">{problem}</p>}
       </section>

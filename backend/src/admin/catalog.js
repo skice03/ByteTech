@@ -49,7 +49,7 @@ async function lockProduct(tx, productId) {
 }
 
 async function requireCategory(connection, categoryId) {
-  const [[category]] = await connection.execute('SELECT id FROM categories WHERE id = ?', [categoryId]);
+  const [[category]] = await connection.execute('SELECT id FROM categories WHERE id = ? FOR SHARE', [categoryId]);
   if (!category) throw new HttpError(400, 'Validation failed.', { categoryId: 'Choose an existing category.' });
 }
 
@@ -80,6 +80,17 @@ export function createAdminCatalogStore(db, uploadDir) {
         [...entries.map(([, value]) => value), categoryId]).catch(duplicateName);
       if (!result.affectedRows) throw new HttpError(404, 'Category not found.');
       return this.findCategory(categoryId);
+    },
+    async deleteCategory(categoryId) {
+      try {
+        const [result] = await db.execute('DELETE FROM categories WHERE id = ?', [categoryId]);
+        if (!result.affectedRows) throw new HttpError(404, 'Category not found.');
+      } catch (error) {
+        if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+          throw new HttpError(409, 'Move or delete all products in this category first, including hidden ones.');
+        }
+        throw error;
+      }
     },
     async listProducts({ q, categoryId, page }) {
       const conditions = [], params = [];
@@ -123,6 +134,26 @@ export function createAdminCatalogStore(db, uploadDir) {
           [...entries.map(([, value]) => value), productId]);
         return findProduct(tx, productId);
       }, { readCommitted: true });
+    },
+    async deleteProduct(productId) {
+      const images = await withTransaction(db, async tx => {
+        await lockProduct(tx, productId);
+        const [rows] = await tx.execute('SELECT url FROM product_images WHERE product_id = ?', [productId]);
+        // Foreign keys protect all order lines and cascade removal to cart and image rows.
+        try {
+          await tx.execute('DELETE FROM products WHERE id = ?', [productId]);
+        } catch (error) {
+          if (error.code === 'ER_ROW_IS_REFERENCED_2') {
+            throw new HttpError(409, 'This product belongs to an order. Uncheck “Visible in the store” and save to hide it instead.');
+          }
+          throw error;
+        }
+        return rows;
+      });
+      // Only remove uploaded files once the deletion has committed.
+      for (const { url } of images) {
+        await removeProductImage(uploadDir, url).catch(error => console.warn('Product image cleanup failed', error.code));
+      }
     },
     async addImage(productId, buffer, extension, altText) {
       const url = await saveProductImage(uploadDir, buffer, extension);
@@ -183,6 +214,12 @@ function receiveImage(req, res, next) {
   });
 }
 
+function permanentDelete(query) {
+  if (!Object.keys(query).length) return false;
+  if (Object.keys(query).length === 1 && query.permanent === 'true') return true;
+  throw new HttpError(400, 'Use permanent=true to delete permanently or omit it to hide.');
+}
+
 export function adminCatalogRoutes({ store, security }) {
   const router = Router();
   const json = security.requireJsonWrite;
@@ -196,9 +233,12 @@ export function adminCatalogRoutes({ store, security }) {
   router.patch('/categories/:id', json, async (req, res) => {
     res.json({ category: await store.updateCategory(pathId(req.params.id, 'category'), categoryInput(req.body, false)) });
   });
-  // Soft deletion keeps purchased items and the visibility of individual products intact.
+  // Existing clients use DELETE to hide. Permanent deletion requires explicit opt-in.
   router.delete('/categories/:id', async (req, res) => {
-    res.json({ category: await store.updateCategory(pathId(req.params.id, 'category'), { isActive: false }) });
+    const id = pathId(req.params.id, 'category');
+    if (!permanentDelete(req.query)) return res.json({ category: await store.updateCategory(id, { isActive: false }) });
+    await store.deleteCategory(id);
+    res.sendStatus(204);
   });
   router.get('/products', async (req, res) => res.json(await store.listProducts(productListQuery(req.query))));
   router.post('/products', json, async (req, res) => {
@@ -213,7 +253,10 @@ export function adminCatalogRoutes({ store, security }) {
     res.json({ product: await store.updateProduct(pathId(req.params.id), productInput(req.body, false)) });
   });
   router.delete('/products/:id', async (req, res) => {
-    res.json({ product: await store.updateProduct(pathId(req.params.id), { isActive: false }) });
+    const id = pathId(req.params.id);
+    if (!permanentDelete(req.query)) return res.json({ product: await store.updateProduct(id, { isActive: false }) });
+    await store.deleteProduct(id);
+    res.sendStatus(204);
   });
   router.post('/products/:id/images', receiveImage, async (req, res) => {
     const productId = pathId(req.params.id);

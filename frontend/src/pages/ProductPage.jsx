@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { apiWrite, formatPrice, useApi } from '../api.js';
+import Reviews, { Rating } from '../components/Reviews.jsx';
 import Availability from '../components/Availability.jsx';
 import Status from '../components/Status.jsx';
 
@@ -57,7 +58,7 @@ function AddToCart({ product, user }) {
 
 export default function ProductPage({ user }) {
   const { productId } = useParams();
-  const { data, error, loading } = useApi(`/products/${productId}`);
+  const { data, error, loading, reload } = useApi(`/products/${productId}`);
   const product = data?.product;
   useEffect(() => { if (product) document.title = `${product.name} · ByteTech`; }, [product]);
   useEffect(() => { window.scrollTo(0, 0); }, [productId]);
@@ -66,7 +67,7 @@ export default function ProductPage({ user }) {
     return (
       <Status title={error.status === 404 || error.status === 400 ? 'Product not found' : 'Could not load this product'}>
         <p>{error.message}</p>
-        <Link to="/">Back to all products</Link>
+        <Link to="/products">Back to all products</Link>
       </Status>
     );
   }
@@ -75,13 +76,14 @@ export default function ProductPage({ user }) {
   return (
     <article className="product-detail">
       <nav className="breadcrumbs" aria-label="Breadcrumb">
-        <Link to="/">All products</Link> <span aria-hidden="true">›</span>{' '}
+        <Link to="/products">All products</Link> <span aria-hidden="true">›</span>{' '}
         <Link to={`/categories/${product.category.id}`}>{product.category.name}</Link>
       </nav>
       <div className="product-layout">
         <Gallery key={product.id} images={product.images} name={product.name} />
         <div className="product-info">
           <h1>{product.name}</h1>
+          <Rating product={product} />
           <p className="price large">{formatPrice(product.price)}</p>
           <Availability product={product} detailed />
           <AddToCart key={`${product.id}-${user?.id ?? 'guest'}`} product={product} user={user} />
@@ -89,6 +91,7 @@ export default function ProductPage({ user }) {
           <p className="description">{product.description}</p>
         </div>
       </div>
+      <Reviews key={`${product.id}-${user?.id ?? 'guest'}`} product={product} user={user} onRatingChange={reload} />
     </article>
   );
 }

@@ -37,6 +37,7 @@ export default function AdminLayout({ user }) {
         <NavLink to="/admin" end>Orders</NavLink>
         <NavLink to="/admin/products">Products</NavLink>
         <NavLink to="/admin/categories">Categories</NavLink>
+        <NavLink to="/admin/reviews">Reviews</NavLink>
       </nav>
       <Outlet />
     </section>

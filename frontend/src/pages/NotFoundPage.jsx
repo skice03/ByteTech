@@ -5,7 +5,7 @@ export default function NotFoundPage() {
   return (
     <Status title="Page not found">
       <p>The page you are looking for does not exist.</p>
-      <Link to="/">Back to all products</Link>
+      <Link to="/products">Back to all products</Link>
     </Status>
   );
 }

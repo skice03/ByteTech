@@ -10,7 +10,7 @@ For automatic MySQL account and database setup, migrations, optional seed data a
 
 The backend needs the original MySQL password, Stripe test key and webhook signing secret to use those services. Customer login passwords are hashed with Argon2id and stored in MySQL. The optional MySQL setup credentials can be removed from `.env` once the app and test databases are provisioned.
 
-Migration 001 creates the account, catalog and cart tables. Migration 002 adds orders, payment records and Standard and Express delivery at 12.00 and 20.00 RON. Migration 003 adds one stock reservation per order-item group. Rerunning the catalog seed preserves the quantities of existing products.
+Migration 001 creates the account, catalog and cart tables. Migration 002 adds orders, payment records and Standard and Express delivery at 12.00 and 20.00 RON. Migration 003 adds one stock reservation per order-item group. Migration 004 adds product creation timestamps and the reviews table. Products already in the database share the migration timestamp and use their IDs to break ties. Rerunning the catalog seed preserves the quantities of existing products.
 
 When upgrading an A6 database, settle any pending Checkout attempts through the A6 API before stopping it and running `npm --prefix backend run db:migrate` from the root. Migration 003 checks this before creating the table because those sessions opened without stock reservations. Previously paid orders keep their existing inventory history.
 
@@ -34,11 +34,19 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET | `/users/me` | Signed in | `{ user: { id, email, firstName, lastName, role } }`. |
 | GET | `/addresses` | Signed in | `{ addresses: [...] }`, only the current user's saved addresses. |
 | POST | `/addresses` | Signed in + CSRF | Address fields below → 201 `{ address }`. |
-| GET | `/categories` | Public | `{ categories: [{ id, name, productCount }] }`, active categories by name. |
+| DELETE | `/addresses/:addressId` | Signed in + CSRF | Remove the current account’s address link. Returns 204, or 404 for an unsaved address. |
+| GET | `/categories` | Public | `{ categories: [{ id, name, productCount, previewImage }] }` lists active categories by name. Each preview uses the first active product with an image, or null if none has an image. |
 | GET | `/categories/:categoryId` | Public | `{ category: { id, name } }`; 404 if missing or inactive. |
 | GET | `/products?categoryId=&page=` | Public | Both parameters optional → `{ products, pagination }`, 24 per page. |
 | GET | `/products/search?q=&page=` | Public | A case-insensitive substring of the product name (1–200 characters). Uses the same pagination and visibility as the catalog. No matches gives 200 and an empty list. |
 | GET | `/products/:productId` | Public | `{ product }` with description and all images; 404 if missing or inactive. |
+| GET | `/products/:productId/reviews?page=` | Public | Visible reviews, pagination and the current user's `canReview` flag. Each review includes `isMine`. |
+| POST | `/products/:productId/reviews` | Buyer with a delivered order + CSRF | `{ rating, comment? }` → 201 `{ id }`. |
+| GET | `/users/me/reviews?page=` | Signed in | The current account’s reviews, including hidden reviews and reviews of unlisted products. |
+| DELETE | `/users/me/reviews/:reviewId` | Signed in + CSRF | Delete the current account’s review and rating. Returns 204, or 404 if missing or owned by another user. |
+| GET | `/admin/reviews?page=` | Admin | All reviews with product details and `isHidden`. |
+| PATCH | `/admin/reviews/:id` | Admin + CSRF | `{ isHidden: true }` to hide or `false` to restore. Returns 204. |
+| DELETE | `/admin/reviews/:id` | Admin + CSRF | Permanently remove the review and rating. Returns 204. |
 | GET | `/cart` | Signed in | `{ cart, cartVersion }`. Send the returned version when submitting the reviewed cart. |
 | GET | `/shipping-methods` | Public | `{ shippingMethods: [{ id, name, cost, currency }] }`, active methods, cheapest first. |
 | POST | `/checkout` | Signed in + CSRF | `{ addressId, shippingMethodId, checkoutKey, cartVersion? }` → 201 `{ order, created: true }`, or 200 with the existing order for a repeated key. |
@@ -54,10 +62,10 @@ Base URL: `http://localhost:3000/api/v1`. Requests and responses use JSON. User 
 | GET, POST | `/admin/categories` | Admin (+ CSRF) | List all categories with product counts; create `{ name, isActive? }`. |
 | GET | `/admin/categories/:id` | Admin | `{ category: { id, name, isActive, productCount } }`, including hidden products in the count. |
 | PATCH | `/admin/categories/:id` | Admin + CSRF | `{ name?, isActive? }`. |
-| DELETE | `/admin/categories/:id` | Admin + CSRF | Hide the category and its products from the storefront. Returns 200 `{ category }`. |
+| DELETE | `/admin/categories/:id` | Admin + CSRF | Hide the category and its products (200), or add `?permanent=true` to delete an empty category (204). |
 | GET, POST | `/admin/products?q=&categoryId=&page=` | Admin (+ CSRF) | List all products, including hidden ones, with on-hand, reserved and available stock; create a product. |
 | GET, PATCH | `/admin/products/:id` | Admin (+ CSRF) | Read or change `{ categoryId, name, description, price, stockQuantity, isActive }`. |
-| DELETE | `/admin/products/:id` | Admin + CSRF | Hide the product from the storefront. Returns 200 `{ product }`. |
+| DELETE | `/admin/products/:id` | Admin + CSRF | Hide the product (200), or add `?permanent=true` to delete a product with no orders (204). |
 | POST | `/admin/products/:id/images` | Admin + CSRF | `multipart/form-data` with `image` (PNG, JPEG or WebP, ≤ 2 MB) and optional `altText` → 201 `{ product }`. |
 | POST | `/admin/products/:id/images/:imageId/primary` | Admin + CSRF | Send `{}`; makes the image the product's main image. |
 | DELETE | `/admin/products/:id/images/:imageId` | Admin + CSRF | Removes the image (and the uploaded file). |
@@ -97,7 +105,7 @@ Save an address using these fields:
 }
 ```
 
-Family accounts saving the same location share one `user_addresses` row. Each has its own `user_address_links` row with recipient/phone. Saving an already linked location updates only that user's contact; it never edits another family's address/contact. Responses include the physical address `id`. Arbitrary user IDs, address IDs, roles and other unsupported input fields are rejected.
+Family accounts saving the same location share one `user_addresses` row. Each has its own `user_address_links` row with recipient/phone. A save updates only the current account’s contact. Deletion removes the shared location only when the last account unlinks it. Existing orders keep their saved delivery details. Responses include the physical address `id`. Arbitrary user IDs, address IDs, roles and other unsupported input fields are rejected.
 
 Cart writes return the following structure. A cart read also includes a top-level `cartVersion`.
 
@@ -135,6 +143,14 @@ A product list response looks like this. Lists show active products in active ca
 
 Errors use `{ error: "message", fields?: { ... } }`. Handle: 400 invalid input/JSON, 401 login required/invalid credentials, 403 invalid origin/CSRF, 404 missing product/cart line/route, 409 duplicate email/insufficient stock/unavailable product, 413 body over 100 KB, 415 incorrect content type, 429 too many attempts, 503 unavailable/unmigrated database, and generic 500. Protected responses use `Cache-Control: no-store`.
 
+## Filters and reviews (B1 and B3)
+
+Both `GET /products` and `GET /products/search` accept `categoryId`, inclusive `minPrice` and `maxPrice` in RON (up to two decimal places), `availability` (`in-stock` or `out-of-stock`), `sort` (`price-asc`, `price-desc`, `newest` or `oldest`) and `page`. Availability accounts for active reservations. Filters apply before pagination. For example, `/products/search?q=mouse&minPrice=100&maxPrice=200&availability=in-stock&sort=price-asc`.
+
+Product lists and details return `averageRating` (rounded to one decimal, null if unrated) and `reviewCount`. Each buyer, including an administrator, can have one review per product. The qualifying purchase must belong to that same account. Only a delivered order qualifies for posting a review or counting it in public ratings. A rating must be an integer from 1 through 5. The optional comment allows up to 1000 characters. The API derives the author from the session and displays the first name and last initial.
+
+Review lists show ten entries per page, newest first. Hiding a review removes it from public lists and averages while preventing a duplicate. Deletion frees the buyer to review again. Use the Reviews tab at `/admin/reviews` for moderation.
+
 ## Verification
 
 From the root, `npm --prefix backend test` covers catalog pagination, product-name search, account sessions, CSRF, shared-address privacy, cart ownership, stock limits, RON totals, checkout and admin input validation, status transitions and image type detection.
@@ -143,7 +159,7 @@ Run `npm test` from the repository root with MySQL running. Setup uses the same 
 
 The integration suite checks migration reruns, SQL persistence, concurrent writes, foreign keys, unique constraints and the seeded catalog through the API. The test catalog stays in the test schema. Tests remove their temporary customer and order fixtures.
 
-`test/integration/checkout.test.js` covers checkout failures that keep the cart, concurrent duplicate submissions creating one order, two customers competing for the last unit, delivery choice changing the total, owner-only history that survives catalog edits, admin access (401/403), stock edits below active holds, status transitions and image uploads.
+`test/integration/checkout.test.js` covers checkout failures that keep the cart, concurrent duplicate submissions creating one order, two customers competing for the last unit, delivery choice changing the total, owner-only history that survives catalog edits, admin access (401/403), stock edits below active holds, status transitions, image uploads and permanent catalog deletion. The review suite checks both roles, delivery eligibility, duplicate submissions, moderation and visible averages.
 
 Payment and stock tests cover signed confirmations, session retries, concurrent attempts for the last unit, repeated webhooks, expiration and an administrator cancellation. The automated gateway simulates Stripe’s Checkout API. Use the sandbox procedure below for a real hosted Checkout test.
 
@@ -195,7 +211,7 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 
 ### Checkout (A5)
 
-- The storefront sends the address and delivery IDs, a per-page UUID (`checkoutKey`) and the `cartVersion` returned by `GET /cart`. The version covers product IDs, names, prices and quantities. A change during review returns 409 and the storefront reloads the cart for review. Older clients can omit the version.
+- The storefront sends the address and delivery IDs, a per-page UUID (`checkoutKey`) and the `cartVersion` returned by `GET /cart`. The version covers product IDs, names, prices and quantities. A change during review returns 409 and the storefront reloads the cart for review. The storefront also sends `deliveryReview` with `recipientName`, `phone`, `methodName` and `cost`. A mismatch returns 409. The server always uses its own delivery data and prices. Older clients can omit both checks.
 - The server checks the customer's address link and delivery method. Checkout and payment both validate the full server-calculated total, including delivery, against the app's range of 0.01–999,999.99 RON. An unsupported amount returns 409 before an order or reservation is created.
 - In a `READ COMMITTED` transaction, checkout locks products in ascending ID order followed by cart rows, checks availability, saves one order-item group per line and calls `reserveOrderStock(tx, orderId)`. It removes only purchased products from that customer's cart. Later additions survive and errors roll back the transaction.
 - The order number is derived from the customer and `checkoutKey`, and it is unique. Retries with the same key return the existing order (HTTP 200, `created: false`). Each newly opened checkout page generates its own key.
@@ -211,7 +227,8 @@ For signed-in forms call `apiWrite(method, path, data, user.id)` with the accoun
 - All admin handlers are mounted under the guarded router in `backend/src/admin/routes.js`. Guests get 401, customers 403, and every write needs CSRF. JSON routes use `requireJsonWrite`. The image upload uses `multipart/form-data`.
 - Status changes follow Paid → Shipped → Delivered. A repeated identical change succeeds without changing anything. `paid` is refused with 400, because only the verified Stripe webhook marks an order Paid. Cancellation reuses the existing transaction: a New order without an open Checkout session releases its holds, and a Paid order restores its deducted stock once. Shipped and delivered orders cannot be cancelled.
 - A stock edit takes the product lock and is refused with 409 if the new on-hand quantity is below the units held by active reservations.
-- Product and category DELETE requests need no body. Each sets `isActive` to false and can be repeated. Administrators can still read hidden records and restore them with `PATCH` and `{ "isActive": true }`. Restoring a category preserves each product's individual visibility. Historical orders keep their original details. Invalid IDs return 400 and missing records return 404.
+- Product and category DELETE requests need no body. By default each sets `isActive` to false and can be repeated. Administrators can still read hidden records and restore them with `PATCH` and `{ "isActive": true }`. Restoring a category preserves each product's individual visibility. Historical orders keep their original details. Invalid IDs return 400 and missing records return 404.
+- For permanent deletion append `?permanent=true` to either catalog DELETE endpoint. Success returns 204. A nonempty category (including hidden products) or a product referenced by any order returns 409. Deleting a product removes its images and cart entries.
 - Uploaded images are checked by their file signature (PNG, JPEG, WebP; SVG is refused), limited to 2 MB and 8 per product, stored as random file names in `backend/uploads/products/` (ignored by Git; override with `UPLOAD_DIR`) and served by the API at `/uploads/products/…`. The Vite development and preview servers proxy `/uploads` to the API, so image URLs stay relative.
-- Admin pages: `/admin` (orders, filter by status), `/admin/orders/:id`, `/admin/products`, `/admin/products/new`, `/admin/products/:id` (details, stock, visibility, images) and `/admin/categories`. The header shows **Admin** only to administrators and links to it with a full page load, so the storefront server checks access first. The admin layout re-checks `/admin/session` on client-side navigation.
+- Admin pages: `/admin` (orders, filter by status), `/admin/orders/:id`, `/admin/products`, `/admin/products/new`, `/admin/products/:id` (details, stock, visibility, images) `/admin/categories` and `/admin/reviews`. The header shows **Admin** only to administrators and links to it with a full page load, so the storefront server checks access first. The admin layout re-checks `/admin/session` on client-side navigation.
 - To make a local account an administrator, register it in the storefront and run `npm --prefix backend run user:role -- you@example.com` from the root. Pass `customer` as a second argument to undo it.

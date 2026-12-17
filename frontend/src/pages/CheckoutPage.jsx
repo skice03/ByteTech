@@ -52,12 +52,22 @@ export default function CheckoutPage({ userId }) {
     setProblem('');
     try {
       const { order } = await apiWrite('POST', '/checkout',
-        { addressId: address.id, shippingMethodId: method.id, checkoutKey, cartVersion: cart.data.cartVersion }, userId);
+        { addressId: address.id, shippingMethodId: method.id, checkoutKey, cartVersion: cart.data.cartVersion,
+          deliveryReview: { recipientName: address.recipientName, phone: address.phone, methodName: method.name, cost: method.cost }
+        }, userId);
       navigate(`/orders/${order.id}/payment`, { replace: true });
     } catch (failure) {
       setProblem(failure.message);
       setPlacing(false);
-      if (failure.status === 409) cart.reload();
+      if (failure.status === 404 || failure.status === 409) {
+        cart.reload();
+        addresses.replaceData({ addresses: [] });
+        addresses.reload();
+        methods.reload();
+        if (failure.status === 404) setAddressId(null);
+        setStep('address');
+        setReached(0);
+      }
     }
   }
 
@@ -105,7 +115,7 @@ export default function CheckoutPage({ userId }) {
                 {savedAddresses.length > 0 && <button type="button" className="text-button" onClick={() => setAddingAddress(false)}>
                   Use a saved address</button>}
               </>
-              : <button type="button" className="text-button" onClick={() => setAddingAddress(true)}>Add a new address</button>}
+              : <button type="button" className="text-button" onClick={() => { setReached(0); setAddingAddress(true); }}>Add a new address</button>}
             <div className="step-actions">
               <Link to="/cart">Back to cart</Link>
               <button className="primary" disabled={!address || addingAddress} onClick={() => go('delivery')}>Continue to delivery</button>

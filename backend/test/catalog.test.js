@@ -111,7 +111,7 @@ test('list items expose two-decimal RON prices, availability and the first image
   const { browser } = setup();
   const [first, second] = (await browser.request('GET', '/products')).body.products;
   assert.deepEqual(first, { id: 1, name: 'Product 1', price: '4299.00', currency: 'RON', stockQuantity: 5,
-    isAvailable: true, category: { id: 1, name: 'Laptops' }, image: { url: '/a.svg', altText: 'First' } });
+    averageRating: null, reviewCount: 0, isAvailable: true, category: { id: 1, name: 'Laptops' }, image: { url: '/a.svg', altText: 'First' } });
   assert.equal(second.isAvailable, false);
   assert.equal(second.image, null);
 });
@@ -121,7 +121,7 @@ test('product detail shows name, description, price, ordered images and availabi
   const response = await browser.request('GET', '/products/1');
   assert.equal(response.status, 200);
   assert.deepEqual(response.body.product, { id: 1, name: 'Product 1', price: '4299.00', currency: 'RON', stockQuantity: 5,
-    isAvailable: true, category: { id: 1, name: 'Laptops' }, description: 'Description 1',
+    averageRating: null, reviewCount: 0, isAvailable: true, category: { id: 1, name: 'Laptops' }, description: 'Description 1',
     images: [{ url: '/a.svg', altText: 'First' }, { url: '/b.svg', altText: 'Second' }] });
   assert.equal((await browser.request('GET', '/products/2')).body.product.isAvailable, false);
   for (const id of [3, 31, 999]) assert.equal((await browser.request('GET', `/products/${id}`)).status, 404);
@@ -155,5 +155,15 @@ test('the A1 seed has at least 30 valid products in at least four categories, ea
       assert.ok(image.altText.length > 0 && image.altText.length <= 255 && image.url.length <= 500, item.name);
       await access(new URL(`../../frontend/public${image.url}`, import.meta.url));
     }
+  }
+});
+
+test('B1 rejects ambiguous filters, bad price ranges and unsupported sorting', async () => {
+  const { browser } = setup();
+  for (const q of ['minPrice=-1', 'maxPrice=4.001', 'minPrice=1e2', 'minPrice=30&maxPrice=29.99',
+    'minPrice=2&minPrice=2', 'maxPrice=', 'maxPrice=100000000', 'availability=yes',
+    'sort=constructor', 'sort=oldest&sort=newest']) {
+    assert.equal((await browser.request('GET', '/products?' + q)).status, 400, q);
+    assert.equal((await browser.request('GET', '/products/search?q=a&' + q)).status, 400, q);
   }
 });

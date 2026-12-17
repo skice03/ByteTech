@@ -34,7 +34,7 @@ export default function AdminProductsPage() {
       <form className="filters" onSubmit={filter} key={`${q}|${categoryId}`}>
         <label>Name<input name="q" type="search" defaultValue={q} maxLength={200} /></label>
         <label>Category
-          <select name="categoryId" defaultValue={categoryId}>
+          <select key={categories.loading} name="categoryId" defaultValue={categoryId} disabled={categories.loading}>
             <option value="">All categories</option>
             {categories.data?.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>

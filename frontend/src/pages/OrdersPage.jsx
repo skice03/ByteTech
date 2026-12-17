@@ -13,7 +13,7 @@ export default function OrdersPage() {
       {error && <p className="error" role="alert">{error.message}</p>}
       {data?.orders.length === 0 && <div className="panel">
         <p>You have not placed any orders yet.</p>
-        <Link to="/">Browse products</Link>
+        <Link to="/products">Browse products</Link>
       </div>}
       {data?.orders.length > 0 && <ul className="order-list">
         {data.orders.map(order => <li key={order.id} className="panel order-card">

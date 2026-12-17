@@ -13,8 +13,20 @@ export default function FaqPage() {
       <div className="panel">
         <details>
           <summary>Do I need an account to shop?</summary>
-          <p>Anyone can browse and search the <Link to="/">catalog</Link>. <Link to="/login">Log in or create an account</Link> to
+          <p>Anyone can browse and search the <Link to="/products">catalog</Link>. <Link to="/login">Log in or create an account</Link> to
             add items to your cart, save addresses and place orders.</p>
+        </details>
+        <details>
+          <summary>How do I narrow down my search?</summary>
+          <p>Open <Link to="/products">All products</Link> or a category. Results update as you change the price, stock or sort options.
+            On a phone, open Filters &amp; sort first. The page link keeps your choices.</p>
+        </details>
+        <details>
+          <summary>How do I review a purchase?</summary>
+          <p>Open a product you bought from <Link to="/orders">Orders</Link> once its status is Delivered.
+            Under Customer reviews, choose one to five stars and optionally add a comment.
+            Your first name and last initial appear with the review.
+            You can delete it on the product page or under <Link to="/account">Your account</Link> in Your reviews.</p>
         </details>
         <details>
           <summary>Does my cart reserve stock?</summary>
@@ -27,9 +39,9 @@ export default function FaqPage() {
             at checkout to see the full total before you place your order.</p>
         </details>
         <details>
-          <summary>Where can I save a delivery address?</summary>
+          <summary>Where can I manage my delivery addresses?</summary>
           <p>Add an address in <Link to="/account">Your account</Link> or during checkout.
-            Changes to saved addresses only apply to future orders.</p>
+            Choose Delete address in your account to remove one. Existing orders keep their original delivery details.</p>
         </details>
         <details>
           <summary>How do I pay for an order?</summary>

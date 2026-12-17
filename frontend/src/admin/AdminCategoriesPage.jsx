@@ -9,14 +9,15 @@ export default function AdminCategoriesPage({ userId }) {
   const [problem, setProblem] = useState('');
   useEffect(() => { document.title = 'Categories · Administration · ByteTech'; }, []);
 
-  async function send(method, path, body) {
+  async function send(method, path, body, removeId) {
     setBusy(true);
     setProblem('');
     try {
-      const { category } = await apiWrite(method, path, body, userId);
-      const others = data.categories.filter(item => item.id !== category.id);
-      replaceData({ categories: [...others, category].sort((a, b) => a.name.localeCompare(b.name)) });
-      window.dispatchEvent(new Event('bytetech-categories-changed'));
+      const result = await apiWrite(method, path, body, userId);
+      const changedId = removeId ?? result.category.id;
+      const categories = data.categories.filter(item => item.id !== changedId);
+      if (result) categories.push(result.category);
+      replaceData({ categories: categories.sort((a, b) => a.name.localeCompare(b.name)) });
       return true;
     } catch (failure) {
       setProblem(failure.message);
@@ -33,6 +34,10 @@ export default function AdminCategoriesPage({ userId }) {
   async function rename(event, category) {
     event.preventDefault();
     if (await send('PATCH', `/admin/categories/${category.id}`, { name: event.currentTarget.elements.name.value })) setEditing(null);
+  }
+  function deleteCategory(category) {
+    if (!window.confirm(`Permanently delete “${category.name}”? This cannot be undone.`)) return;
+    return send('DELETE', `/admin/categories/${category.id}?permanent=true`, undefined, category.id);
   }
   function toggleVisibility(category) {
     const path = `/admin/categories/${category.id}`;
@@ -64,6 +69,8 @@ export default function AdminCategoriesPage({ userId }) {
                 <button type="button" disabled={busy} onClick={() => setEditing(category.id)}>Rename</button>
                 <button type="button" disabled={busy} onClick={() => toggleVisibility(category)}>
                   {category.isActive ? 'Hide' : 'Show'}</button>
+                <button type="button" className="danger" disabled={busy || category.productCount > 0}
+                  onClick={() => deleteCategory(category)}>Delete</button>
               </div>
             </div>}
         </li>)}
@@ -72,7 +79,7 @@ export default function AdminCategoriesPage({ userId }) {
         <label>New category<input name="name" maxLength={100} required /></label>
         <button className="primary" disabled={busy || !data}>Add category</button>
       </form>
-      <p className="muted small">Hiding a category removes it and its products from the store. Products and past orders are kept.</p>
+      <p className="muted small">Hiding a category removes it and its products from the store. To delete a category, first move or delete all its products.</p>
     </section>
   );
 }
